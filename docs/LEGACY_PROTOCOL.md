@@ -137,6 +137,49 @@ Record counts and top-level shape are identical between Pro and Junior — the o
 is which physical controls exist to reach them; Junior detection is the connection-test model
 flag, and the editor uses it only to adjust which UI elements are shown.
 
+Payload value order per type (values are logical bytes, pre-nibble-split):
+
+- **Preset** (130 values): name(16), greenInitButtons(8), redInitButtons(8), expression(8),
+  expressionMin(4), expressionMax(4), config(4), midiOn(48 = 16 msgs × 3), iaoverride(30 =
+  7 slots × 4 + 2 pad).
+- **Song** (76 values, or 42 in the legacy 99-byte variant): name(16), config(2),
+  songPresets(24 = 12 × 2-byte big-endian), then only in the 167-byte form: midiOn(15 = 5
+  msgs × 3), songtemp(15), config2(4).
+- **IASwitch** (131 values): midiOn(60 = 20 × 3), midiOff(60 = 20 × 3), iaType(1),
+  SyncDevice(1), SyncDeviceEffectID1(1), SyncDeviceEffectID2(1), config(7). **No name field**
+  — see docs/JAR_DIVERGENCES.md.
+- **Setlist** (37 values): name(16), config(1), setlistPresets(20).
+- **SysexMsg** (34 values): data(16), name(16), link(1), link_dup(1) — the second slot is a
+  dead copy of `link`, not a real datalength field; see docs/JAR_DIVERGENCES.md.
+- **Config** (255 values, no record number): lastPreset(2), expType(4), expression(8),
+  expressionCalHi(8), expressionCalLo(8), sysexID(1), midiReceiveChannel(1), defaultMode(1),
+  buttonDelay(1), printDec(1), midiDevices(119 = 17 × 7-char names), deviceTypes(8),
+  presetSelect(1), verMajor(1), verMinor(1), attachments(4), expressionExtended(32),
+  allowMidiCmds(1), currentPreset(2), currentSong(1), currentSetlist(1), currentPatch(1),
+  lastMode(1), midiChanPCOffsets(2), globalIAMode(1), showOffAsRed(1), tapTempoCC(1),
+  blockOffIASwitches(1), tunerDataSource(1), lcdContrast(1), buttonMode(1), midiThru(1),
+  menuHoldIASwitch1(1), menuHoldIASwitch2(1), iaSwitchMultiPress(1), syncMode(1), syncID(1),
+  songModeArm(1), forceIAResend(1), globalIAStates(8), then 22 zero-padding values.
+
+## MIDI command encoding
+
+Every MIDI-message cell (preset `midiOn`, song `midiOn`, IASwitch `midiOn`/`midiOff`, preset
+`iaoverride`) is 3 logical bytes: `[cmd_nibble | channel_nibble, data1, data2]`.
+`cmd_nibble = cmd_index + 6`; `cmd_index` 0–9 map to: 0=SPECIAL, 1=NO COMMAND (also the
+default for any nibble < 6, and the canonical "empty" encoding is nibble 7 = byte `0x70`),
+2=Note Off, 3=Note On, 4=Pressure, 5=CC#, 6=PC#, 7=Pressure#2, 8=Pitch, 9=Sysex. Expression
+pedal cells use `cmd_index + 7` instead (`ComboSysexEditor`/`Preset.GetExpressionCmd`).
+
+When `cmd_index == 0` (SPECIAL), the data fields hold one of 16 special commands instead of a
+normal MIDI message: TUNER, STEP, IA Page Set (2nd), IA Link, IA GRP, Blast chan 1-16, SYSEX
+BLK, Tap Tempo, Delay (ms), Exp#1 CC Change, Exp#2 CC Change, Set Tempo, Button Mode, Resend
+EXP Values, Prev Preset, External Sync (`ComboMidiChanEditor.specialcommands`).
+
+Sync-device effect name lists (`MidiFootController.GetSyncDevicesEffects`): 0=None
+("NO EFFECTS"), 1=Axe-FX (69 effects), 2=Line6 POD xt (7 effects: Noise Gate, Stomp Effect,
+Compression, EQ Control, Delay, Modulation, AMP Section), 3=Liquid-Tracks (STOP // PLAY,
+MUTE, TRIGGER LINK).
+
 ## Contributing real-world data
 
 The IA-Switch, Config, and SysexMsg codecs — and the whole comms/protocol module — have never

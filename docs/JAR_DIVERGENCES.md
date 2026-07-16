@@ -6,29 +6,35 @@ that has been receiving the JAR's (buggy) output for a decade should keep receiv
 bit-identical output from this editor by default; the corrected behaviour is available but
 never silently on by default where it would change wire bytes.
 
-## IA-Switch name never parsed from sysex
+## IA-Switch has no name field on the wire
 
-`IASwitch.java SetFromSysex()` (~L334–376) never reads the 16-byte name field out of an
-incoming dump — every loaded IA-Switch keeps the placeholder `"NO SWITCH NAME  "` regardless
-of what's actually in the record. `SetToSysex()` does emit a name field at a fixed offset, so
-the data exists on the wire; the JAR simply throws it away on read.
+`IASwitch.java` has an in-memory `name` field with `GetName()`/`SetName()`, but neither
+`SetFromSysex()` (~L334–376) nor `SetToSysex()` (~L380–465) ever reads or writes it — the
+131-value payload (`midiOn` 60 + `midiOff` 60 + `iaType` 1 + `SyncDevice` 1 +
+`SyncDeviceEffectID1` 1 + `SyncDeviceEffectID2` 1 + `config` 7 = 131, matching
+`IAS_LENGTH`) has no room for it, and the byte-count confirms there is no hidden slot. IA
+switches are identified by number only (1–64), as the manuals' front-panel UI implies.
 
-**This editor:** parses the name field on load (recovers data the JAR discarded) and emits it
-at the identical offset on save. Net effect: this editor round-trips IA-Switch names that the
-original editor silently ignored; wire bytes are unaffected either way since the JAR's own
-`SetToSysex` already wrote that offset correctly.
+**This editor:** does not model an IA-Switch name at all — `model/iaswitch.py` has no `name`
+property. Any switch-naming UI (if added later) must be editor-local metadata, not something
+sent to or read from the device.
 
-## SysexMSG `sysexdatalength` write bug
+## SysexMSG `sysexdatalength` slot is dead — always mirrors `sysexlink`
 
-`SysexMSG.java` (~L150–174) has a copy-paste bug in the decoding loop where the intended
-`sysexdatalength` byte is instead written into `sysexlink`, so the parsed link byte is
-unreliable in the reference implementation.
+`SysexMSG.java` has a copy-paste bug that hits **both** directions: `SetFromSysex()` (L173)
+writes the decoded `sysexdatalength` nibbles into `this.sysexlink[n]` instead of
+`this.sysexdatalength[n]`, and `SetToSysex()` (L218–219) does the same on encode — it reads
+`this.sysexlink[n]` to emit the second slot instead of `this.sysexdatalength[n]`. The intended
+`sysexdatalength` field (always `16`, set once in `ClearSysexMSG()`) is therefore **never
+transmitted**; the wire always carries the `sysexlink` value twice, once in its own slot and
+once in what was meant to be the datalength slot.
 
-**This editor:** decodes both fields to their *correct* semantic slots by default. An encoder
-flag `jar_compat=True` reproduces the JAR's original (buggy) on-wire byte placement for anyone
-who needs bit-identical output against the reference implementation's own behaviour; default
-encoding is the corrected mapping. Since we have no real SysexMsg dump to confirm which
-placement real firmware actually expects, treat this as **unverified** — see
+**This editor:** decodes the record as `data(16) + name(16) + link(1) + link_dup(1)`,
+exposing `link_dup` as a raw preserved field (not a semantic `datalength`) so unedited
+records still round-trip byte-exact; a separate `datalength` model property is
+editor-local only (defaults to 16, per `ClearSysexMSG()`) and is **not written to the wire**,
+since we don't know whether real firmware expects the second slot to hold something
+meaningful that the JAR simply never sends. Treat this as **unverified** — see
 [LEGACY_PROTOCOL.md](LEGACY_PROTOCOL.md#contributing-real-world-data).
 
 ## `SetToSysex` field-emit order preserved everywhere
