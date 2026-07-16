@@ -5,7 +5,7 @@
 > project's standalone `lffirmware` tool for the Liquid Foot+.** That tool validates every
 > image against a SHA-256 allowlist of 241 known-genuine FAMC firmware releases, and knows
 > the LF+ firmware header byte-for-byte. Neither exists here. Read this whole document before
-> using **Tools → Firmware Loader...**.
+> using **File → Send Firmware...**.
 
 ## Why the safety net is thinner here
 
@@ -96,7 +96,7 @@ MIDI-OX with the manual's suggested buffer settings is the documented fallback.
 
 - A MIDI interface with an output cabled to the device's MIDI IN.
 - The firmware `.syx` file for your model.
-- **Tools → Firmware Loader...** in the main editor (confirms a warning dialog, then opens
+- **File → Send Firmware...** in the main editor (confirms a warning dialog, then opens
   the loader).
 
 ## Where the wire-format details come from

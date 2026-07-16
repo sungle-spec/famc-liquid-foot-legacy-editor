@@ -42,9 +42,64 @@ firmware-level tools produce. **File → Open** loads one; the app tolerates unk
 truncated records without dropping them, and **Save** never reorders what it doesn't
 recognize.
 
+## Using the tabs
+
+The tabs are laid out in the same order, and mostly the same groupings, as the original
+PC/MAC editor (matched against recordings of it in use) — if you've used that editor, this
+should feel familiar. Every per-record tab (Presets, Songs, Set Lists, IA Switches, Sysex
+Msgs) shares the same header: a big record-number spinner, a name field (green "LCD" style),
+and **To Device / From Device / All To Device / All From Device** buttons for that record
+type.
+
+**Presets** — the 16-row MIDI message table's **Midi Channel** column normally lists the
+device names you've set on the **Global** tab (falling back to "Midi N"); pick **SPECIAL** as
+the Command and that same column swaps to the 16 special sub-commands (TUNER, STEP, IA Page
+Set, Blast chan 1-16, ...). **HELP w/ Data 1 & 2** explains what those special commands, and
+the ordinary MIDI commands, expect in the Data 1/Data 2 columns. Below that: **Expression
+Pedal Over-Ride** (per-pedal command/channel/CC/min/max) and a 64-button **IA Initial
+States** grid (click to cycle Off → Green → Red).
+
+**Songs** — the 12 preset slots (**P1–P12**) are dropdowns showing "N - preset name"; P2–P6
+each have a **Block** checkbox alongside them (Song.pblock). **Tempo Active** and **Tempo
+Preset Override** control whether the song's own tempo is used and whether presets loaded
+within the song can override it.
+
+**Set Lists** — 20 song slots (**Song 1–Song 20**) as "N - song name" dropdowns, two columns
+of ten.
+
+**IA Switches** — IA switches have no name on the wire, so the header shows a computed
+**"Switch Not Linked"** / **"Clone of IA Switch N"** status instead. One MIDI message table
+is shared between the ON and OFF banks — click the banner above it
+("MIDI OFF MESSAGES (PRESS for MIDI ON Messages)") to flip which bank you're editing. The
+**Switch Group Indicator Dash** at the bottom highlights every switch (S1–S64) sharing the
+current switch's group; click one to jump to it.
+
+**Sysex Msgs** — all 140 messages in one table (`# | Name | Link | 01..16`); edit any cell in
+place. The **Hex** checkbox toggles how the 16 data-byte columns are displayed (decimal by
+default).
+
+**Global** — device-wide settings, grouped as: **Foot Controller Global Parameters** (preset
+button mode, MIDI receive channel/sysex number, button scroll speed, firmware version),
+**MIDI Device Names** (16 channel names) alongside a **Reserved Personality Names** reference
+box (device names like `AXE-FX` or `G-MAJOR` that trigger special handling elsewhere),
+**MIDI Channel Preset Displ. Offset** (16 per-channel checkboxes), **Global Expression Pedal
+Config** (per-pedal command/channel/CC/type — the original's per-point SPLIT 25/50/75/100%
+calibration isn't exposed here; its wire offsets aren't confirmed), and a trailing
+**Additional Settings** section for the rest (LCD contrast, sync/tap-tempo, misc toggles).
+
+**Liquid-Foot Modules** — read-only hardware/firmware detection. Only **Firmware Detected**
+is backed by a confirmed field; the individual "Add-on Modules Detected" / "Internal Function
+Detection" checkboxes are shown disabled and unchecked because their wire offsets couldn't be
+confirmed without a real device — see
+[docs/JAR_DIVERGENCES.md](docs/JAR_DIVERGENCES.md#module-detection-bits-liquid-foot-modules-tab-are-not-wired).
+
+**Preset Sorter** — this editor's own addition (not in the original): drag a preset to
+reorder it, and every Song's preset-slot references are rewritten automatically so each song
+still selects the same preset by name.
+
 ## What's not supported (or barely)
 
-- **Firmware flashing** (Tools → Firmware Loader...) is implemented but has essentially no
+- **Firmware flashing** (File → Send Firmware...) is implemented but has essentially no
   safety net for this device family — no known-good firmware sample exists anywhere in this
   project's reference material, so there's no hash allowlist and no confirmed header check,
   unlike the companion LF+ tool. It's heavily gated (checklist + typed confirmation) but

@@ -24,7 +24,7 @@ against a physical Liquid Foot Pro or Junior**. Best-endeavours only:
   are **not yet verified against real hardware**. See [docs/LEGACY_PROTOCOL.md](docs/LEGACY_PROTOCOL.md).
 - Device writes are **fire-and-forget** (the original protocol has no acknowledgement). The
   editor never claims a write succeeded — use the **Read Back & Compare** action to confirm.
-- **Firmware flashing** (Tools → Firmware Loader...) is implemented but has a meaningfully
+- **Firmware flashing** (File → Send Firmware...) is implemented but has a meaningfully
   thinner safety net than it sounds: no known-good firmware sample for this device family
   exists anywhere in the material this project was built from, so unlike the companion LF+
   firmware loader, there is no hash allowlist and no confirmed firmware header to check a
@@ -38,15 +38,24 @@ conversation with the original editor would let the unverified parts be confirme
 ## What it does
 
 Open, edit, and save `.syx` backups losslessly (unmapped bytes are preserved byte-for-byte),
-and — best-endeavours — read from and write to a real device over MIDI/DIN:
+and — best-endeavours — read from and write to a real device over MIDI/DIN. The tabs mirror
+the original PC/MAC editor's screens (matched against recordings of it in use), in its order:
 
-- **Presets** (252): name, 16 MIDI messages, IA-switch initial states (64), IA overrides,
-  expression-pedal overrides, tempo/tuning flags.
-- **Songs** (100): name, 12 preset slots, MIDI trigger messages.
-- **Set-Lists** (20): name, 20 song slots.
-- **IA Switches** (64): 20 ON + 20 OFF MIDI messages, switch type, sync device/effect, group.
-- **Sysex Msgs** (140): a user-programmable sysex message library.
-- **Global Config**: MIDI channel/device names, sysex ID, tuner/tap-tempo, display, and more.
+- **Presets** (252): name, 16 MIDI messages (with a device-name/SPECIAL-command aware
+  channel column), IA-switch initial states (64), IA overrides, expression-pedal overrides,
+  tempo/tuning flags.
+- **Songs** (100): name, 12 preset slots as name dropdowns (P1–P12), per-slot block
+  flags, MIDI trigger messages.
+- **Set Lists** (20): name, 20 song slots as name dropdowns.
+- **IA Switches** (64): a shared ON/OFF MIDI message table (toggle banner), switch type, sync
+  device/effect, group, and a Switch Group Indicator Dash.
+- **Sysex Msgs** (140): a single-table user-programmable sysex message library.
+- **Global**: MIDI channel/device names, sysex ID, tuner/tap-tempo, expression-pedal config,
+  display, and more.
+- **Liquid-Foot Modules**: read-only hardware/firmware detection (module-detection bits are
+  unverified and shown disabled — see [docs/JAR_DIVERGENCES.md](docs/JAR_DIVERGENCES.md)).
+- **Preset Sorter**: drag-and-drop preset reordering with automatic Song-reference rewriting
+  (this editor's own addition, not in the original).
 
 ## Getting started
 
