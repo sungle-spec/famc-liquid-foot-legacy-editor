@@ -1,11 +1,18 @@
-"""SYSEX MSGS tab: a 140-message user sysex library."""
+"""SYSEX MSGS tab: a single 140-row table (# | Name | Link | 01..16), matching the original's
+one-screen sysex library view. The header's record spinner and To/From Device buttons operate
+on whichever row is selected -- selecting a row in the table also moves the spinner, and vice
+versa -- since single-record transfer still needs one "current" record."""
 from __future__ import annotations
 
-from PySide6.QtWidgets import QGridLayout, QGroupBox, QLabel, QSpinBox, QVBoxLayout
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QCheckBox, QHBoxLayout, QHeaderView, QTableWidget, QTableWidgetItem, QVBoxLayout
 
-from ...model.sysexmsg import DATA_LEN
+from ...model import wrap
+from ...model.sysexmsg import DATA_LEN, NAME_LEN
 from ..components import RecordHeader
 from .base import RecordTab
+
+COLUMNS = ["#", "Name", "Link"] + [f"{i + 1:02d}" for i in range(DATA_LEN)]
 
 
 class SysexMsgTab(RecordTab):
@@ -14,70 +21,97 @@ class SysexMsgTab(RecordTab):
     def __init__(self):
         super().__init__()
         lay = QVBoxLayout(self)
-        self.header = RecordHeader("Sysex Msg", has_name=True)
+        self.header = RecordHeader("Sysex Msg", has_name=False)
         self.header.record_changed.connect(self.goto)
-        self.header.edited.connect(self.dirty)
         lay.addWidget(self.header)
 
-        link_row = QGridLayout()
-        link_row.addWidget(QLabel("Link to msg (0=none, 1-140)"), 0, 0)
-        self.link = QSpinBox()
-        self.link.setRange(0, 140)
-        self.link.valueChanged.connect(self._on_link)
-        link_row.addWidget(self.link, 0, 1)
-        lay.addLayout(link_row)
+        toolbar = QHBoxLayout()
+        toolbar.addStretch(1)
+        self.hex_toggle = QCheckBox("Hex")
+        self.hex_toggle.toggled.connect(self._redraw_data_columns)
+        toolbar.addWidget(self.hex_toggle)
+        lay.addLayout(toolbar)
 
-        data_box = QGroupBox("Data Bytes (16, decimal 0-255)")
-        data_box.setObjectName("section")
-        dg = QGridLayout(data_box)
-        self.data_boxes: list[QSpinBox] = []
-        for i in range(DATA_LEN):
-            dg.addWidget(QLabel(f"{i:02d}"), i // 8, (i % 8) * 2)
-            box = QSpinBox()
-            box.setRange(0, 255)
-            box.valueChanged.connect(lambda v, idx=i: self._on_byte(idx, v))
-            self.data_boxes.append(box)
-            dg.addWidget(box, i // 8, (i % 8) * 2 + 1)
-        lay.addWidget(data_box)
-        lay.addStretch(1)
+        self.table = QTableWidget(0, len(COLUMNS))
+        self.table.setHorizontalHeaderLabels(COLUMNS)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        self.table.verticalHeader().setVisible(False)
+        self.table.setColumnWidth(0, 36)
+        self.table.setColumnWidth(2, 50)
+        self.table.setMinimumHeight(420)
+        self.table.itemChanged.connect(self._on_item_changed)
+        self.table.currentCellChanged.connect(self._on_row_selected)
+        lay.addWidget(self.table)
 
         self._loading = False
 
     def _on_count_changed(self, n: int) -> None:
         self.header.set_count(n)
+        self._rebuild_table()
 
-    def _load_index(self, idx: int) -> None:
-        msg = self.current_record()
-        if msg is None:
-            return
+    def _rebuild_table(self) -> None:
         self._loading = True
-        self.header.set_index(idx)
-        self.header.bind_name(lambda: msg.name, self._set_name)
-        self.link.setValue(msg.link)
-        data = msg.data
-        for i, box in enumerate(self.data_boxes):
-            box.blockSignals(True)
-            box.setValue(data[i])
-            box.blockSignals(False)
+        self.table.setRowCount(len(self._frames))
+        for row, frame in enumerate(self._frames):
+            self._build_row(row, frame)
         self._loading = False
 
-    def _set_name(self, text: str) -> None:
-        msg = self.current_record()
-        if msg is not None:
-            msg.name = text
+    def _build_row(self, row: int, frame) -> None:
+        msg = wrap(frame)
+        num_item = QTableWidgetItem(str(frame.rec_num + 1))
+        num_item.setFlags(num_item.flags() & ~Qt.ItemIsEditable)
+        self.table.setItem(row, 0, num_item)
+        self.table.setItem(row, 1, QTableWidgetItem(msg.name))
+        self.table.setItem(row, 2, QTableWidgetItem(str(msg.link)))
+        for i, v in enumerate(msg.data):
+            self.table.setItem(row, 3 + i, QTableWidgetItem(self._fmt(v)))
 
-    def _on_link(self, v: int) -> None:
+    def _fmt(self, v: int) -> str:
+        return f"{v:02X}" if self.hex_toggle.isChecked() else str(v)
+
+    def _redraw_data_columns(self) -> None:
+        self._loading = True
+        for row, frame in enumerate(self._frames):
+            msg = wrap(frame)
+            for i, v in enumerate(msg.data):
+                item = self.table.item(row, 3 + i)
+                if item is not None:
+                    item.setText(self._fmt(v))
+        self._loading = False
+
+    def _load_index(self, idx: int) -> None:
+        if 0 <= idx < self.table.rowCount():
+            self.table.blockSignals(True)
+            self.table.setCurrentCell(idx, 1)
+            self.table.scrollToItem(self.table.item(idx, 1))
+            self.table.blockSignals(False)
+
+    def _on_row_selected(self, row: int, *_args) -> None:
+        if self._loading or row < 0 or row == self._index:
+            return
+        self._index = row
+        self.header.set_index(row)
+
+    def _on_item_changed(self, item: QTableWidgetItem) -> None:
         if self._loading:
             return
-        r = self.current_record()
-        if r:
-            r.link = v
-            self.dirty.emit()
-
-    def _on_byte(self, idx: int, v: int) -> None:
-        if self._loading:
+        row, col = item.row(), item.column()
+        if row >= len(self._frames):
             return
-        r = self.current_record()
-        if r:
-            r.set_data_byte(idx, v)
-            self.dirty.emit()
+        msg = wrap(self._frames[row])
+        text = item.text().strip()
+        try:
+            if col == 1:
+                msg.name = text[:NAME_LEN]
+            elif col == 2:
+                msg.link = max(0, min(140, int(text or 0)))
+            elif col >= 3:
+                base = 16 if self.hex_toggle.isChecked() else 10
+                msg.set_data_byte(col - 3, max(0, min(255, int(text or "0", base))))
+        except ValueError:
+            pass
+        self._loading = True
+        self._build_row(row, self._frames[row])
+        self.table.setCurrentCell(row, col)
+        self._loading = False
+        self.dirty.emit()

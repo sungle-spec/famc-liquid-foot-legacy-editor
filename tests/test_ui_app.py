@@ -32,7 +32,8 @@ def test_window_loads_real_dump_without_error(window):
 def test_all_seven_tabs_present_in_order(window):
     titles = [window.tabs.tabText(i) for i in range(window.tabs.count())]
     assert titles == [
-        "Presets", "Preset Sorter", "Global", "Songs", "Set Lists", "IA Switches", "Sysex Msgs",
+        "Presets", "Songs", "Set Lists", "IA Switches", "Sysex Msgs", "Global",
+        "Liquid-Foot Modules", "Preset Sorter",
     ]
 
 
@@ -83,8 +84,11 @@ def test_iaswitch_tab_loads_synthesized_record():
 
     tab = IASwitchTab()
     tab.set_dump(dump)
-    assert tab.midi_on.rowCount() == 20
-    assert tab.midi_off.rowCount() == 20
+    assert tab.midi.rowCount() == 20
+    assert tab._bank == 0  # starts on OFF messages, matching the original
+    tab._toggle_bank()
+    assert tab._bank == 1
+    assert tab.midi.rowCount() == 20
 
 
 @requires_real_dump
@@ -95,7 +99,8 @@ def test_sysexmsg_tab_loads_synthesized_records():
     dump = Dump(frames=[Frame.new(6, i, [0] * 34) for i in range(3)])
     tab = SysexMsgTab()
     tab.set_dump(dump)
-    assert len(tab.data_boxes) == 16
+    assert tab.table.rowCount() == 3
+    assert tab.table.columnCount() == 19  # # | Name | Link | 01..16
 
 
 @requires_real_dump
@@ -144,6 +149,68 @@ def test_edit_then_save_reload_preserves_edit(window, tmp_path):
     from lflegacy.model import wrap
 
     assert wrap(reloaded.get(1, 0)).name.strip() == "Edited Name"
+
+
+@requires_real_dump
+def test_midi_grid_special_command_writes_data1_not_channel(window):
+    """The Midi Channel column's SPECIAL sub-command selection is stored in the cell's
+    data1 field, not its channel nibble -- see MidiCommandTable.java setMidiChannel(n,
+    String) ~L304-312, which special-cases data[n][0]==0 (SPECIAL) to write data[n][2]
+    (Data1) instead of data[n][1] (channel)."""
+    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    grid = window.preset_tab.midi
+    cell = grid._cells[0]
+    cell.channel = 3
+    cell.cmd_index = 0  # SPECIAL
+    grid._build_row(0, cell)
+    chan_box = grid.cellWidget(0, 2)
+    chan_box.setCurrentIndex(5)  # "Blast chan 1-16"
+    assert cell.data1 == 5
+    assert cell.channel == 3  # untouched
+
+
+@requires_real_dump
+def test_midi_grid_device_names_propagate_from_global_tab(window):
+    # The real corpus has no Config record, so GlobalTab.device_names_list() reads straight
+    # from the QLineEdit widgets rather than a bound model -- that's exactly what
+    # MainWindow._push_device_names() forwards to every MidiGrid.
+    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.global_tab.device_names[0].setText("AXE-FX")
+    window._push_device_names()
+    grid = window.preset_tab.midi
+    assert grid._device_names[0] == "AXE-FX"
+
+
+@requires_real_dump
+def test_song_slot_combo_writes_preset_number(window):
+    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.song_tab.goto(0)
+    window.song_tab.slot_boxes[0].setCurrentIndex(5)
+    assert window.song_tab.current_record().preset_slot(0) == 5
+
+
+@requires_real_dump
+def test_setlist_slot_combo_writes_song_number(window):
+    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.setlist_tab.goto(0)
+    window.setlist_tab.slot_boxes[0].setCurrentIndex(7)
+    assert window.setlist_tab.current_record().song_slot(0) == 7
+
+
+def test_sysexmsg_table_edit_writes_name_and_data():
+    from lflegacy.codec.frame import Frame
+    from lflegacy.ui.tabs import SysexMsgTab
+
+    dump = Dump(frames=[Frame.new(6, 0, [0] * 34)])
+    tab = SysexMsgTab()
+    tab.set_dump(dump)
+    tab.table.item(0, 1).setText("MyMsg")
+    tab.table.item(0, 3).setText("42")
+    from lflegacy.model import wrap
+
+    msg = wrap(tab._frames[0])
+    assert msg.name.strip() == "MyMsg"
+    assert msg.data_byte(0) == 42
 
 
 @requires_real_dump

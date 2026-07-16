@@ -148,6 +148,30 @@ class Config(Record):
 
     # --- display / behaviour -----------------------------------------------------------
 
+    @property
+    def process_midi_cmds(self) -> bool:
+        """Config.java GetProcessMidiCmds() -- allowMidiCmds bit 0."""
+        return bool(self.values[ALLOW_MIDI_CMDS_OFF] & 0x1)
+
+    @process_midi_cmds.setter
+    def process_midi_cmds(self, v: bool) -> None:
+        if v:
+            self.values[ALLOW_MIDI_CMDS_OFF] |= 0x1
+        else:
+            self.values[ALLOW_MIDI_CMDS_OFF] &= ~0x1 & 0xFF
+
+    @property
+    def reprocess_preset(self) -> bool:
+        """Config.java GetReprocessPreset() -- allowMidiCmds bit 1."""
+        return bool(self.values[ALLOW_MIDI_CMDS_OFF] & 0x2)
+
+    @reprocess_preset.setter
+    def reprocess_preset(self, v: bool) -> None:
+        if v:
+            self.values[ALLOW_MIDI_CMDS_OFF] |= 0x2
+        else:
+            self.values[ALLOW_MIDI_CMDS_OFF] &= ~0x2 & 0xFF
+
     default_mode = _byte_prop(DEFAULT_MODE_OFF)
     button_delay = _byte_prop(BUTTON_DELAY_OFF)
     print_dec = _bool_prop(PRINT_DEC_OFF)

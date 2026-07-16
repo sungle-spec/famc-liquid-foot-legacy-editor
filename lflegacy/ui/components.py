@@ -152,7 +152,12 @@ class LabeledToggle(QWidget):
 
 
 class RecordHeader(QWidget):
-    """The per-record header strip: record spinner + Name LCD field, and transfer buttons.
+    """The per-record header strip, matching the original editor's oversized record-number
+    spinner + full-width name "LCD" field, with an optional widget (`corner`) docked to the
+    top-right for a per-tab mode dropdown (e.g. Preset's "Normal Preset" selector). Transfer
+    buttons move to a slim second row underneath so the top row stays visually dominant, the
+    way the original's record picker dominates each tab.
+
     Emits `record_changed(index)` and `edited()`; the transfer buttons emit `transfer(kind)`
     with kind in {to, from, all_to, all_from}.
 
@@ -165,36 +170,47 @@ class RecordHeader(QWidget):
     edited = Signal()
     transfer = Signal(str)
 
-    def __init__(self, title: str, has_name: bool = True):
+    def __init__(self, title: str, has_name: bool = True, corner: QWidget | None = None):
         super().__init__()
         self.has_name = has_name
         self._get_name = None
         self._set_name = None
-        lay = QHBoxLayout(self)
-        lay.setContentsMargins(6, 4, 6, 4)
-        lay.setSpacing(8)
+        root = QVBoxLayout(self)
+        root.setContentsMargins(6, 4, 6, 4)
+        root.setSpacing(4)
+
+        top = QHBoxLayout()
+        top.setSpacing(10)
 
         ttl = QLabel(title)
         ttl.setObjectName("tabTitle")
-        lay.addWidget(ttl)
+        top.addWidget(ttl)
 
         self.spin = QSpinBox()
+        self.spin.setObjectName("recordSpin")
         self.spin.setMinimum(1)
         self.spin.setMaximum(1)
-        self.spin.setFixedWidth(72)
+        self.spin.setFixedWidth(96)
+        self.spin.setFixedHeight(44)
         self.spin.valueChanged.connect(lambda v: self.record_changed.emit(v - 1))
-        lay.addWidget(self.spin)
+        top.addWidget(self.spin)
 
         if has_name:
             self.name = QLineEdit()
             self.name.setObjectName("lcd")
             self.name.setMaxLength(16)
-            self.name.setFixedWidth(180)
+            self.name.setFixedHeight(44)
             self.name.editingFinished.connect(self._write_name)
-            lay.addWidget(QLabel("Name"))
-            lay.addWidget(self.name)
+            top.addWidget(self.name, 1)
+        else:
+            top.addStretch(1)
 
-        lay.addStretch(1)
+        if corner is not None:
+            top.addWidget(corner, 0)
+        root.addLayout(top)
+
+        xfer_row = QHBoxLayout()
+        xfer_row.addStretch(1)
         for kind, text in (
             ("to", "To Device"),
             ("from", "From Device"),
@@ -204,7 +220,8 @@ class RecordHeader(QWidget):
             b = QPushButton(text)
             b.setObjectName("xfer")
             b.clicked.connect(lambda _c, k=kind: self.transfer.emit(k))
-            lay.addWidget(b)
+            xfer_row.addWidget(b)
+        root.addLayout(xfer_row)
 
     def set_count(self, n: int) -> None:
         self.spin.blockSignals(True)

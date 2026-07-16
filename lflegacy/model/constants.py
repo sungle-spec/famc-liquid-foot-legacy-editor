@@ -102,3 +102,17 @@ EXPRESSION_MODES = (
 
 # Global tuner data source options (Config.tuner_data_source).
 TUNER_SOURCES = ("Internal", "Liquid-Tracks", "TC G-Force / Axe-FX")
+
+# Expression-pedal override command names, shared by Preset.expression_cmd/Config.expression_cmd
+# (both use the same cmd+7 nibble scheme). LiquidFootView.java L2336 jComboBoxPresetExpCmd1.
+EXPRESSION_CMD_NAMES = (
+    "NONE", "Note Off", "Note On", "Pressure", "Controller Change", "Program Change",
+    "0xD-Message", "0xE-Message", "F-(Sysex) Message",
+)
+
+# Preset.preset_type_is_ia_switch dropdown. LiquidFootView.java L2387 jComboBoxPresetType.
+PRESET_TYPE_NAMES = ("Normal Preset", "ACT like IA Switch")
+
+# Preset.guitar_tuning dropdown (4-bit field; only 5 are named in the JAR, rest are "Tuning N").
+# LiquidFootView.java L1475 jComboBoxPresetGuitarTuning.
+GUITAR_TUNING_NAMES = ("Standard", "1/2 Step Down", "1 Step Down", "1/2 Step up", "1 step up")

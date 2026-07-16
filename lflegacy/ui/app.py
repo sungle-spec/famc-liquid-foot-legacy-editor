@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QDockWidget,
     QFileDialog,
+    QLabel,
     QMainWindow,
     QMessageBox,
     QProgressDialog,
@@ -27,6 +28,7 @@ from .firmware_dialog import FirmwareLoaderDialog
 from .tabs import (
     GlobalTab,
     IASwitchTab,
+    ModulesTab,
     PresetSorterTab,
     PresetsTab,
     SetlistsTab,
@@ -36,18 +38,29 @@ from .tabs import (
 from .theme import build_stylesheet
 from .transfer_runner import TransferRunner
 
+# Matches the original editor's tab order: PRESETS | SONGS | SET LISTS | IA SWITCHES |
+# SYSEX MSGS | GLOBAL | Liquid-Foot Modules, with our own additions (Preset Sorter) last.
 TAB_ORDER = (
     ("Presets", "preset_tab"),
-    ("Preset Sorter", "sorter_tab"),
-    ("Global", "global_tab"),
     ("Songs", "song_tab"),
     ("Set Lists", "setlist_tab"),
     ("IA Switches", "iaswitch_tab"),
     ("Sysex Msgs", "sysexmsg_tab"),
+    ("Global", "global_tab"),
+    ("Liquid-Foot Modules", "modules_tab"),
+    ("Preset Sorter", "sorter_tab"),
 )
 
 # Tabs with a per-record header (RecordHeader) exposing To/From Device transfer buttons.
 PER_RECORD_TABS = ("preset_tab", "song_tab", "setlist_tab", "iaswitch_tab", "sysexmsg_tab")
+
+# Tabs whose MidiGrid(s) should show GLOBAL's configured device names in the Midi Channel
+# column, keyed by tab attr -> list of MidiGrid attr names on that tab.
+MIDI_GRID_TABS = {
+    "preset_tab": ("midi",),
+    "song_tab": ("midi",),
+    "iaswitch_tab": ("midi",),
+}
 
 
 class MainWindow(QMainWindow):
@@ -70,6 +83,7 @@ class MainWindow(QMainWindow):
         self.setlist_tab = SetlistsTab()
         self.iaswitch_tab = IASwitchTab()
         self.sysexmsg_tab = SysexMsgTab()
+        self.modules_tab = ModulesTab()
 
         self.tabs = QTabWidget()
         self.setCentralWidget(self.tabs)
@@ -80,11 +94,14 @@ class MainWindow(QMainWindow):
             scroll.setFrameShape(QScrollArea.NoFrame)
             scroll.setWidget(tab)
             self.tabs.addTab(scroll, title)
-            tab.dirty.connect(self._mark_dirty)
+            if hasattr(tab, "dirty"):
+                tab.dirty.connect(self._mark_dirty)
 
         for attr in PER_RECORD_TABS:
             tab = getattr(self, attr)
             tab.header.transfer.connect(lambda kind, t=tab: self._on_transfer(t, kind))
+
+        self.global_tab.dirty.connect(self._push_device_names)
 
         self._build_device_panel()
         self._build_toolbar()
@@ -115,17 +132,67 @@ class MainWindow(QMainWindow):
         save_act = QAction("Save", self)
         save_act.triggered.connect(self.save_file)
         tb.addAction(save_act)
-        save_as_act = QAction("Save As...", self)
-        save_as_act.triggered.connect(self.save_file_as)
-        tb.addAction(save_as_act)
         tb.addSeparator()
-        pull_act = QAction("Pull Full Dump", self)
-        pull_act.triggered.connect(self.pull_full_dump)
-        tb.addAction(pull_act)
-        push_act = QAction("Push Full Dump", self)
-        push_act.triggered.connect(self.push_full_dump)
-        tb.addAction(push_act)
+
+        self.midi_chip = QLabel("NOT CONNECTED")
+        self.midi_chip.setObjectName("midiChip")
+        self.midi_chip.setStyleSheet(
+            "background:#5c1f1f; color:#f0a8a0; font-weight:800; padding:4px 10px; "
+            "border-radius:4px;"
+        )
+        tb.addWidget(self.midi_chip)
         tb.addSeparator()
+
+        get_single_act = QAction("Get Single Item From Liquid-Foot", self)
+        get_single_act.setToolTip("Reads the current tab's selected record from the device.")
+        get_single_act.triggered.connect(self._get_single_current)
+        tb.addAction(get_single_act)
+        refresh_act = QAction("Refresh Screen", self)
+        refresh_act.setToolTip("Re-binds the current tab's widgets from the open file.")
+        refresh_act.triggered.connect(self.refresh_screen)
+        tb.addAction(refresh_act)
+        tb.addSeparator()
+
+        self.status_field = QLabel("")
+        self.status_field.setObjectName("status")
+        tb.addWidget(self.status_field)
+
+    def _build_menu(self) -> None:
+        file_menu = self.menuBar().addMenu("&File")
+        file_menu.addAction("Load...", self.open_file)
+        file_menu.addAction("Save", self.save_file)
+        file_menu.addAction("Save As...", self.save_file_as)
+        file_menu.addSeparator()
+        fw_act = QAction("Send Firmware...", self)
+        fw_act.setToolTip(
+            "Send a firmware image to the device. Can permanently damage your hardware -- "
+            "see docs/FIRMWARE_LOADER.md before use."
+        )
+        fw_act.triggered.connect(self.open_firmware_loader)
+        file_menu.addAction(fw_act)
+        file_menu.addSeparator()
+        file_menu.addAction("Exit", self.close)
+
+        from_menu = self.menuBar().addMenu("&From Liquid-Foot")
+        from_menu.addAction("Full Dump", self.pull_full_dump)
+        from_menu.addSeparator()
+        for title, attr in TAB_ORDER:
+            if attr in PER_RECORD_TABS:
+                from_menu.addAction(
+                    f"Current {title} Record", lambda t=getattr(self, attr): self._on_transfer(t, "from")
+                )
+
+        to_menu = self.menuBar().addMenu("&To Liquid-Foot")
+        to_menu.addAction("Full Dump", self.push_full_dump)
+        to_menu.addSeparator()
+        for title, attr in TAB_ORDER:
+            if attr in PER_RECORD_TABS:
+                to_menu.addAction(
+                    f"Current {title} Record", lambda t=getattr(self, attr): self._on_transfer(t, "to")
+                )
+
+        configure_menu = self.menuBar().addMenu("&Configure")
+        configure_menu.addAction("MIDI Ports...", lambda: self.device_panel.setFocus())
         verify_act = QAction("Verify Current Record", self)
         verify_act.setToolTip(
             "Read back the current tab's record from the device and compare it against "
@@ -133,24 +200,35 @@ class MainWindow(QMainWindow):
             "write actually landed."
         )
         verify_act.triggered.connect(self.verify_current_record)
-        tb.addAction(verify_act)
+        configure_menu.addAction(verify_act)
 
-    def _build_menu(self) -> None:
-        menu = self.menuBar().addMenu("&File")
-        menu.addAction("Open...", self.open_file)
-        menu.addAction("Save", self.save_file)
-        menu.addAction("Save As...", self.save_file_as)
-        menu.addSeparator()
-        menu.addAction("Quit", self.close)
+        help_menu = self.menuBar().addMenu("&Help")
+        help_menu.addAction("About", self._show_about)
 
-        tools = self.menuBar().addMenu("&Tools")
-        fw_act = QAction("Firmware Loader...", self)
-        fw_act.setToolTip(
-            "Send a firmware image to the device. Can permanently damage your hardware -- "
-            "see docs/FIRMWARE_LOADER.md before use."
+    def _show_about(self) -> None:
+        QMessageBox.information(
+            self,
+            "About",
+            "Liquid Foot Legacy Editor\n\n"
+            "An unofficial, independent editor for the FAMC Liquid Foot Pro and Junior "
+            "MIDI foot controllers. See README.md and USER_GUIDE.md.",
         )
-        fw_act.triggered.connect(self.open_firmware_loader)
-        tools.addAction(fw_act)
+
+    def _current_tab(self):
+        scroll = self.tabs.currentWidget()
+        return scroll.widget() if scroll is not None else None
+
+    def _get_single_current(self) -> None:
+        tab = self._current_tab()
+        if tab is not None and hasattr(tab, "current_frame"):
+            self._on_transfer(tab, "from")
+
+    def refresh_screen(self) -> None:
+        tab = self._current_tab()
+        if tab is not None and hasattr(tab, "_load_index"):
+            tab._load_index(getattr(tab, "_index", 0))
+        elif tab is not None and self._dump is not None and hasattr(tab, "set_dump"):
+            tab.set_dump(self._dump)
 
     # --- file I/O --------------------------------------------------------------------------
 
@@ -173,6 +251,14 @@ class MainWindow(QMainWindow):
         for _title, attr in TAB_ORDER:
             getattr(self, attr).set_dump(dump)
         self.tabs.setEnabled(True)
+        self._push_device_names()
+
+    def _push_device_names(self) -> None:
+        names = self.global_tab.device_names_list()
+        for tab_attr, grid_attrs in MIDI_GRID_TABS.items():
+            tab = getattr(self, tab_attr)
+            for grid_attr in grid_attrs:
+                getattr(tab, grid_attr).set_device_names(names)
 
     def save_file(self) -> None:
         if self._dump is None:
@@ -234,8 +320,22 @@ class MainWindow(QMainWindow):
             if idx >= 0:
                 self.device_panel.in_box.setCurrentIndex(idx)
 
+    def _set_midi_chip(self, connected: bool, text: str) -> None:
+        self.midi_chip.setText(text)
+        if connected:
+            self.midi_chip.setStyleSheet(
+                "background:#1f5c2a; color:#a8f0b0; font-weight:800; padding:4px 10px; "
+                "border-radius:4px;"
+            )
+        else:
+            self.midi_chip.setStyleSheet(
+                "background:#5c1f1f; color:#f0a8a0; font-weight:800; padding:4px 10px; "
+                "border-radius:4px;"
+            )
+
     def _on_connect_requested(self, out_name: str, in_name: str) -> None:
         self.device_panel.set_connecting()
+        self._set_midi_chip(False, "CONNECTING...")
         self._settings.setValue("midi/out", out_name)
         self._settings.setValue("midi/in", in_name)
 
@@ -248,20 +348,26 @@ class MainWindow(QMainWindow):
         self._run_background(
             do_connect,
             on_ok=self._on_connected,
-            on_fail=lambda msg: self.device_panel.set_disconnected(f"Connect failed: {msg}"),
+            on_fail=self._on_connect_failed,
         )
+
+    def _on_connect_failed(self, msg: str) -> None:
+        self.device_panel.set_disconnected(f"Connect failed: {msg}")
+        self._set_midi_chip(False, "NOT CONNECTED")
 
     def _on_connected(self, result) -> None:
         session, info = result
         self._session = session
         model = "Junior" if info.is_jr else "Pro"
         self.device_panel.set_connected(f"{model} · fw {info.fw_major}.{info.fw_minor:02d}")
+        self._set_midi_chip(True, "CONNECTED")
 
     def _on_disconnect_requested(self) -> None:
         if self._session is not None:
             self._session.close()
             self._session = None
         self.device_panel.set_disconnected()
+        self._set_midi_chip(False, "NOT CONNECTED")
 
     def _on_delay_changed(self, seconds: float) -> None:
         if self._session is not None:

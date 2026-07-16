@@ -105,3 +105,22 @@ class Song(Record):
         if not self.has_extended_fields:
             return []
         return midi_cells(self.values, MIDI_ON_OFF, TRIGGER_MSG_COUNT)
+
+    # --- preset-tempo-override (167-byte form only, config2[0] bit 0) --------------------
+
+    @property
+    def preset_tempo_override(self) -> bool:
+        """Song.java GetPresetTempoOverride() -- config2[0] bit 0. False (and inert) on the
+        legacy 99-byte variant, which has no config2 block."""
+        if not self.has_extended_fields:
+            return False
+        return bool(self.values[CONFIG2_OFF] & 1)
+
+    @preset_tempo_override.setter
+    def preset_tempo_override(self, v: bool) -> None:
+        if not self.has_extended_fields:
+            return
+        if v:
+            self.values[CONFIG2_OFF] |= 1
+        else:
+            self.values[CONFIG2_OFF] &= ~1 & 0xFF

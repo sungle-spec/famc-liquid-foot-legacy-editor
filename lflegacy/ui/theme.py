@@ -79,10 +79,14 @@ QSpinBox::up-button:pressed, QSpinBox::down-button:pressed {{ background: {ACCEN
    CSS-border triangles for spin arrows, so we paint tiny PNGs at runtime). */
 
 /* ---- green "LCD" name fields (set objectName 'lcd') ---- */
-QLineEdit#lcd {{ background: {LCD_BG}; color: {GREEN}; border: 1px solid {BORDER};
+QLineEdit#lcd, QLabel#lcd {{ background: {LCD_BG}; color: {GREEN}; border: 1px solid {BORDER};
     border-radius: 4px; font-weight: 700; font-family: "Menlo", "Courier New", monospace;
-    padding: 4px 8px; }}
+    padding: 4px 8px; font-size: 22px; }}
 QLineEdit#lcd:focus {{ border: 1px solid {GREEN}; }}
+
+/* ---- giant per-record spinner (RecordHeader), matching the original's oversized record
+   number field ---- */
+QSpinBox#recordSpin {{ font-size: 24px; font-weight: 800; color: {ACCENT}; padding-left: 8px; }}
 
 /* ---- titled section panel (set objectName 'section' on a QGroupBox) ---- */
 QGroupBox {{ border: 1px solid {BORDER_LIGHT}; border-radius: 7px; margin-top: 16px;
