@@ -47,6 +47,9 @@ class FakeSession:
     def push_full_dump(self, dump) -> None:
         self.pushed.extend(f for f in dump.frames if isinstance(f, Frame))
 
+    def read_back_compare(self, frame: Frame) -> bool:
+        return frame.values == [0] * len(frame.values)
+
 
 @pytest.fixture
 def window(qtbot):
@@ -122,6 +125,43 @@ def test_pull_full_dump_via_background_thread(window, qtbot):
     window.pull_full_dump()
     qtbot.waitUntil(lambda: window._runner is None, timeout=2000)
     assert window._dump.counts().get(5) == 1
+
+
+@requires_real_dump
+def test_verify_current_record_matching(window, monkeypatch):
+    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window._session = FakeSession()
+    frame = window.preset_tab.current_frame()
+    frame.values = [0] * len(frame.values)  # matches FakeSession.read_back_compare's all-zero check
+    informed = []
+    warned = []
+    monkeypatch.setattr(
+        "lflegacy.ui.app.QMessageBox.information", lambda *a, **k: informed.append(a)
+    )
+    monkeypatch.setattr("lflegacy.ui.app.QMessageBox.warning", lambda *a, **k: warned.append(a))
+    window.verify_current_record()
+    assert warned == []
+    assert len(informed) == 1
+    assert "Verified" in informed[0][1]
+
+
+@requires_real_dump
+def test_verify_current_record_mismatch(window, monkeypatch):
+    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window._session = FakeSession()
+    # Preset 0's real name ("Clean") differs from FakeSession's all-zero reply.
+    warned = []
+    monkeypatch.setattr("lflegacy.ui.app.QMessageBox.warning", lambda *a, **k: warned.append(a))
+    window.verify_current_record()
+    assert len(warned) == 1
+    assert "Mismatch" in warned[0][1]
+
+
+def test_verify_without_connection_warns(window, monkeypatch):
+    warned = []
+    monkeypatch.setattr("lflegacy.ui.app.QMessageBox.warning", lambda *a, **k: warned.append(a))
+    window.verify_current_record()
+    assert len(warned) == 1
 
 
 @requires_real_dump

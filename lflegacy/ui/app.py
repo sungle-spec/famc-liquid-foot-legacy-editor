@@ -124,6 +124,15 @@ class MainWindow(QMainWindow):
         push_act = QAction("Push Full Dump", self)
         push_act.triggered.connect(self.push_full_dump)
         tb.addAction(push_act)
+        tb.addSeparator()
+        verify_act = QAction("Verify Current Record", self)
+        verify_act.setToolTip(
+            "Read back the current tab's record from the device and compare it against "
+            "what's in the open file -- the only honest confirmation a fire-and-forget "
+            "write actually landed."
+        )
+        verify_act.triggered.connect(self.verify_current_record)
+        tb.addAction(verify_act)
 
     def _build_menu(self) -> None:
         menu = self.menuBar().addMenu("&File")
@@ -270,6 +279,32 @@ class MainWindow(QMainWindow):
             self._session.push_record(frame)
         except CommsError as e:
             QMessageBox.critical(self, "Send failed", str(e))
+
+    def verify_current_record(self) -> None:
+        """Read back the active tab's current record and compare it against the open file --
+        the only honest confirmation a fire-and-forget write actually landed."""
+        if self._session is None:
+            QMessageBox.warning(self, "Not connected", "Connect to a device first.")
+            return
+        scroll = self.tabs.currentWidget()
+        tab = scroll.widget() if scroll is not None else None
+        frame = tab.current_frame() if tab is not None and hasattr(tab, "current_frame") else None
+        if frame is None:
+            QMessageBox.information(self, "Nothing to verify", "This tab has no selected record.")
+            return
+        try:
+            matches = self._session.read_back_compare(frame)
+        except CommsError as e:
+            QMessageBox.critical(self, "Verify failed", str(e))
+            return
+        if matches:
+            QMessageBox.information(self, "Verified", "Device matches the open file for this record.")
+        else:
+            QMessageBox.warning(
+                self, "Mismatch",
+                "The device's copy of this record differs from the open file. "
+                "Use From Device to pull the device's actual content.",
+            )
 
     def _transfer_all(self, tab, *, pull: bool) -> None:
         from ..model.constants import RECORD_COUNTS

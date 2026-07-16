@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=LF Legacy Editor
+GenericName=MIDI Foot Controller Editor
+Comment=Editor for the FAMC Liquid Foot Pro/Junior MIDI foot controller
+Exec=LFLegacyEditor
+Icon=lflegacy
+Categories=AudioVideo;Audio;Utility;
+Terminal=false
