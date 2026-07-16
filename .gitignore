@@ -1,0 +1,28 @@
+# --- Reference material: manuals, real device dumps, decompiled JAR sources —
+# private/non-redistributed FAMC material, kept locally only. Codec tests skip
+# cleanly when this tree is absent; see docs/LEGACY_PROTOCOL.md for the byte-level
+# spec extracted from it (which IS committed).
+reference/
+
+# tests/fixtures/*.syx is a copy of the one real-world dump used by the round-trip
+# anchor test; keep it out of git for the same reason as reference/.
+tests/fixtures/*.syx
+
+# --- Python ---
+.venv/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+
+# --- generated app-icon assets (rebuilt by packaging/make_icons.py per-OS in CI) ---
+packaging/icons/*.icns
+packaging/icons/*.ico
+
+# --- macOS ---
+.DS_Store
+
+# --- Qt Designer build artifacts ---
+*_ui.py

@@ -1,0 +1,4 @@
+# FAMC Liquid Foot (Pro/Junior) legacy editor — runtime deps
+PySide6>=6.6        # native Qt GUI
+mido>=1.3            # MIDI message handling
+python-rtmidi>=1.5   # CoreMIDI/ALSA/WinMM backend for mido
