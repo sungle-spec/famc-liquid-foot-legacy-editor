@@ -228,6 +228,22 @@ def test_frame_new_builds_valid_header_for_every_type():
         assert reparsed.checksum_ok is True
 
 
+def test_mutating_rec_num_after_parse_is_reflected_in_to_bytes():
+    # Regression: to_bytes() must synthesize the header from Frame's own fields, not copy
+    # raw's header bytes verbatim -- otherwise mutating .rec_num post-parse (as preset
+    # reordering does) would silently have no effect on the emitted bytes.
+    f = Frame.parse(_b(PRESET0_HEX))
+    assert f.rec_num == 0
+    f.rec_num = 17
+    raw = f.to_bytes()
+    assert len(raw) == len(_b(PRESET0_HEX))
+    reparsed = Frame.parse(raw)
+    assert reparsed.rec_num == 17
+    assert reparsed.checksum_ok is True
+    # Payload is untouched by the rec_num change.
+    assert reparsed.values == f.values
+
+
 def test_config_has_no_record_number():
     layout = TYPE_LAYOUT[4]
     nv = (layout.wire_sizes[0] - layout.data_off - 5) // 2

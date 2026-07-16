@@ -227,15 +227,14 @@ class Frame:
         )
 
     def to_bytes(self) -> bytes:
-        """Re-encode this frame. Header comes from `raw` when available (preserving any
-        header bytes this codec doesn't interpret); payload and checksum are recomputed
-        from `values`."""
+        """Re-encode this frame. The header is always synthesized from this Frame's own
+        fields (type/sub/rec_num/dev_id/payload length) rather than copied from `raw` --
+        every header byte for every known type is accounted for by those fields (verified
+        against real device headers), so this is byte-exact for an unedited frame *and*
+        correctly reflects mutations like `frame.rec_num = ...` (used by preset reordering).
+        Payload and checksum are always recomputed from `values`."""
         layout = TYPE_LAYOUT[self.type]
-        if self.raw:
-            header = bytearray(self.raw[: layout.data_off])
-            header[layout.len_off: layout.len_off + 2] = int_to_nibbles(len(self.values), 2)
-        else:
-            header = _build_header(self.type, self.sub, self.rec_num, self.dev_id, layout, len(self.values))
+        header = _build_header(self.type, self.sub, self.rec_num, self.dev_id, layout, len(self.values))
         body = bytes(values_to_nibbles(self.values))
         checksum = checksum4(body)
         return bytes(header) + body + checksum + bytes([SYSEX_END])
