@@ -57,6 +57,15 @@ the original PC/MAC editor's screens (matched against recordings of it in use), 
 - **Preset Sorter**: drag-and-drop preset reordering with automatic Song-reference rewriting
   (this editor's own addition, not in the original).
 
+## Download
+
+Prebuilt bundles for macOS (Apple Silicon), Windows (x64), and Linux (x86_64 AppImage) are
+attached to each [GitHub Release](https://github.com/sungle-spec/famc-liquid-foot-legacy-editor/releases).
+They're **unsigned** — macOS Gatekeeper and Windows SmartScreen will both warn on first
+launch; see [docs/BUILD.md](docs/BUILD.md) for the one-time steps to get past that. No
+Intel-Mac build is offered (no free Intel CI runners); Intel Mac users should run from
+source below.
+
 ## Getting started
 
 ```
@@ -64,6 +73,8 @@ python -m venv .venv && source .venv/bin/activate
 pip install -r requirements-dev.txt
 python -m lflegacy
 ```
+
+See [docs/BUILD.md](docs/BUILD.md) to build a standalone bundle yourself.
 
 ## Documentation
 

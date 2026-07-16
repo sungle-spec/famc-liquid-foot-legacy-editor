@@ -17,9 +17,6 @@ __pycache__/
 build/
 dist/
 
-# --- generated app-icon assets (rebuilt by packaging/make_icons.py per-OS in CI) ---
-packaging/icons/*.icns
-packaging/icons/*.ico
 
 # --- macOS ---
 .DS_Store

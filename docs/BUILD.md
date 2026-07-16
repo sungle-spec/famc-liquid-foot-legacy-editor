@@ -8,11 +8,39 @@ pyinstaller packaging/lflegacy.spec
 Output: a one-dir bundle in `dist/LFLegacyEditor` (wrapped into `LF Legacy Editor.app` on
 macOS via the spec's `BUNDLE` step).
 
+The app icon (`packaging/icons/app.{png,ico,icns}`) is generated, not hand-drawn — it's
+committed so a plain `pyinstaller` build works with no extra step. Regenerate after a theme
+change with:
+
+```
+pip install pillow   # only needed to (re)produce app.ico
+QT_QPA_PLATFORM=offscreen python packaging/make_icons.py
+```
+
+`app.icns` is only produced when run on macOS (needs `iconutil`); `app.ico` only when Pillow
+is installed. Missing outputs are skipped, never fatal — the spec's `_icon()` helper just
+falls back to no icon for that platform.
+
+Sanity-check any frozen build before shipping it — build the window head-less and exit,
+without a real Python interpreter or source tree on hand (the whole point of a frozen
+binary):
+
+```
+./dist/LFLegacyEditor/LFLegacyEditor --selftest        # Linux
+dist\LFLegacyEditor\LFLegacyEditor.exe --selftest       # Windows
+"./dist/LF Legacy Editor.app/Contents/MacOS/LFLegacyEditor" --selftest   # macOS
+```
+
 - **Linux → AppImage:** after the PyInstaller build, run `packaging/linux/make_appimage.sh`.
-- **macOS:** the `.app` needs codesigning + notarization for distribution outside your own
-  machine (Gatekeeper blocks unsigned apps by default).
-- **Windows:** the `.exe` is unsigned; SmartScreen will warn on first run unless
-  Authenticode-signed.
+- **macOS:** the `.app` is unsigned — Gatekeeper blocks it by default. Users need to
+  right-click → Open the first time, or `xattr -d com.apple.quarantine "LF Legacy
+  Editor.app"`. Distributing signed/notarized builds needs an Apple Developer cert, which
+  isn't wired up here.
+- **Windows:** the `.exe` is unsigned; SmartScreen will show "Windows protected your PC" —
+  click "More info" → "Run anyway". Authenticode signing isn't wired up here either.
+- **Linux:** the AppImage needs its execute bit set (`chmod +x LFLegacyEditor-*.AppImage`)
+  before it will run; MIDI access may also need the user in the `dialout`/`audio` group
+  depending on distro.
 
 No reference material (manuals, real device dumps, decompiled JAR sources) is ever bundled —
 `reference/` is gitignored and the app starts empty until you open a `.syx` or connect to a
@@ -20,7 +48,23 @@ device.
 
 ## CI
 
-`.github/workflows/tests.yml` runs the full pytest suite headless (`QT_QPA_PLATFORM=offscreen`)
-on Ubuntu, Windows, and macOS for every push/PR. It only runs tests — there is no release
-bundling workflow in this repo yet (see the sibling `famc-liquid-foot-usb-editor` project for
-the pattern this would follow: a separate builds repo checking this one out at a ref).
+- `.github/workflows/tests.yml` runs the full pytest suite headless
+  (`QT_QPA_PLATFORM=offscreen`) on Ubuntu, Windows, and macOS for every push/PR.
+- `.github/workflows/build.yml` builds the desktop bundle on all three OSes (PyInstaller
+  can't cross-compile, so each OS builds its own), runs `--selftest` against the *frozen*
+  binary on each, and packages: macOS → `.zip` of the `.app` (via `ditto`, which preserves
+  the bundle's symlinks — plain `zip` doesn't), Windows → `.zip` of the one-dir folder,
+  Linux → `.AppImage`. Every run's bundles are uploaded as workflow artifacts regardless of
+  trigger.
+
+### Cutting a release
+
+1. Bump `lflegacy/__init__.py`'s `__version__` and merge to `main`.
+2. Either push a tag `vX.Y.Z` matching that version, or run *Actions → build → Run workflow*
+   with `release_tag: vX.Y.Z`.
+3. The `release` job in `build.yml` re-verifies `vX.Y.Z == lflegacy.__version__` at that ref
+   (fails loudly if they've drifted), generates a combined `SHA256SUMS.txt`, and publishes a
+   GitHub Release with all three bundles attached.
+
+Running the workflow via `workflow_dispatch` with `release_tag` left empty just builds and
+uploads artifacts — no Release, no tag needed.
