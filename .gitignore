@@ -23,6 +23,3 @@ packaging/icons/*.ico
 
 # --- macOS ---
 .DS_Store
-
-# --- Qt Designer build artifacts ---
-*_ui.py

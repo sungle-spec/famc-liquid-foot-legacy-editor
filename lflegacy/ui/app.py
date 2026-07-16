@@ -1,21 +1,28 @@
-"""Main application window: a QTabWidget hosting the seven legacy editor tabs, plus
-file open/save. Device transfer is wired in a later phase (see docs/LEGACY_PROTOCOL.md)."""
+"""Main application window: a QTabWidget hosting the seven legacy editor tabs, file
+open/save, and device transfer over MIDI. See docs/LEGACY_PROTOCOL.md."""
 from __future__ import annotations
 
 import sys
 
+from PySide6.QtCore import QSettings, Qt
 from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QApplication,
+    QDockWidget,
     QFileDialog,
     QMainWindow,
     QMessageBox,
+    QProgressDialog,
     QScrollArea,
     QTabWidget,
     QToolBar,
 )
 
 from ..codec.dump import Dump
+from ..comms.errors import CommsError
+from ..comms.transport import MidiTransport
+from .device_panel import DevicePanel
+from .device_session import DeviceSession
 from .tabs import (
     GlobalTab,
     IASwitchTab,
@@ -26,6 +33,7 @@ from .tabs import (
     SysexMsgTab,
 )
 from .theme import build_stylesheet
+from .transfer_runner import TransferRunner
 
 TAB_ORDER = (
     ("Presets", "preset_tab"),
@@ -37,6 +45,9 @@ TAB_ORDER = (
     ("Sysex Msgs", "sysexmsg_tab"),
 )
 
+# Tabs with a per-record header (RecordHeader) exposing To/From Device transfer buttons.
+PER_RECORD_TABS = ("preset_tab", "song_tab", "setlist_tab", "iaswitch_tab", "sysexmsg_tab")
+
 
 class MainWindow(QMainWindow):
     def __init__(self):
@@ -46,6 +57,10 @@ class MainWindow(QMainWindow):
         self._dump: Dump | None = None
         self._path: str | None = None
         self._dirty = False
+        self._session: DeviceSession | None = None
+        self._runner: TransferRunner | None = None
+        self._advisory_shown = False
+        self._settings = QSettings("famc-liquid-foot-legacy-editor", "lflegacy")
 
         self.preset_tab = PresetsTab()
         self.sorter_tab = PresetSorterTab()
@@ -66,11 +81,28 @@ class MainWindow(QMainWindow):
             self.tabs.addTab(scroll, title)
             tab.dirty.connect(self._mark_dirty)
 
+        for attr in PER_RECORD_TABS:
+            tab = getattr(self, attr)
+            tab.header.transfer.connect(lambda kind, t=tab: self._on_transfer(t, kind))
+
+        self._build_device_panel()
         self._build_toolbar()
         self._build_menu()
         self.statusBar()
         self._update_title()
-        self.setEnabled(False)  # no dump loaded yet
+        self.tabs.setEnabled(False)  # no dump loaded yet -- toolbar/device panel stay usable
+        self._restore_port_settings()
+
+    def _build_device_panel(self) -> None:
+        self.device_panel = DevicePanel()
+        self.device_panel.connect_requested.connect(self._on_connect_requested)
+        self.device_panel.disconnect_requested.connect(self._on_disconnect_requested)
+        self.device_panel.delay_changed.connect(self._on_delay_changed)
+        dock = QDockWidget("Device", self)
+        dock.setObjectName("deviceDock")
+        dock.setFeatures(QDockWidget.NoDockWidgetFeatures)
+        dock.setWidget(self.device_panel)
+        self.addDockWidget(Qt.TopDockWidgetArea, dock)
 
     def _build_toolbar(self) -> None:
         tb = QToolBar("Main")
@@ -85,6 +117,13 @@ class MainWindow(QMainWindow):
         save_as_act = QAction("Save As...", self)
         save_as_act.triggered.connect(self.save_file_as)
         tb.addAction(save_as_act)
+        tb.addSeparator()
+        pull_act = QAction("Pull Full Dump", self)
+        pull_act.triggered.connect(self.pull_full_dump)
+        tb.addAction(pull_act)
+        push_act = QAction("Push Full Dump", self)
+        push_act.triggered.connect(self.push_full_dump)
+        tb.addAction(push_act)
 
     def _build_menu(self) -> None:
         menu = self.menuBar().addMenu("&File")
@@ -114,7 +153,7 @@ class MainWindow(QMainWindow):
         self._dump = dump
         for _title, attr in TAB_ORDER:
             getattr(self, attr).set_dump(dump)
-        self.setEnabled(True)
+        self.tabs.setEnabled(True)
 
     def save_file(self) -> None:
         if self._dump is None:
@@ -145,6 +184,175 @@ class MainWindow(QMainWindow):
         name = self._path or "Untitled"
         star = "*" if self._dirty else ""
         self.setWindowTitle(f"Liquid Foot Legacy Editor — {name}{star}")
+
+    # --- device connection -------------------------------------------------------------------
+
+    def _restore_port_settings(self) -> None:
+        out_name = self._settings.value("midi/out", "")
+        in_name = self._settings.value("midi/in", "")
+        if out_name:
+            idx = self.device_panel.out_box.findText(out_name)
+            if idx >= 0:
+                self.device_panel.out_box.setCurrentIndex(idx)
+        if in_name:
+            idx = self.device_panel.in_box.findText(in_name)
+            if idx >= 0:
+                self.device_panel.in_box.setCurrentIndex(idx)
+
+    def _on_connect_requested(self, out_name: str, in_name: str) -> None:
+        self.device_panel.set_connecting()
+        self._settings.setValue("midi/out", out_name)
+        self._settings.setValue("midi/in", in_name)
+
+        def do_connect():
+            transport = MidiTransport(out_name, in_name)
+            session = DeviceSession(transport)
+            info = session.connect()
+            return session, info
+
+        self._run_background(
+            do_connect,
+            on_ok=self._on_connected,
+            on_fail=lambda msg: self.device_panel.set_disconnected(f"Connect failed: {msg}"),
+        )
+
+    def _on_connected(self, result) -> None:
+        session, info = result
+        self._session = session
+        model = "Junior" if info.is_jr else "Pro"
+        self.device_panel.set_connected(f"{model} · fw {info.fw_major}.{info.fw_minor:02d}")
+
+    def _on_disconnect_requested(self) -> None:
+        if self._session is not None:
+            self._session.close()
+            self._session = None
+        self.device_panel.set_disconnected()
+
+    def _on_delay_changed(self, seconds: float) -> None:
+        if self._session is not None:
+            self._session.timing.inter_record_delay = seconds
+
+    # --- per-record transfer (RecordHeader's To/From Device buttons) -----------------------
+
+    def _on_transfer(self, tab, kind: str) -> None:
+        if self._session is None:
+            QMessageBox.warning(self, "Not connected", "Connect to a device first.")
+            return
+        if kind in ("to", "all_to") and not self._confirm_send_advisory():
+            return
+        if kind == "from":
+            self._transfer_one_from(tab)
+        elif kind == "to":
+            self._transfer_one_to(tab)
+        elif kind == "all_from":
+            self._transfer_all(tab, pull=True)
+        elif kind == "all_to":
+            self._transfer_all(tab, pull=False)
+
+    def _transfer_one_from(self, tab) -> None:
+        frame = tab.current_frame()
+        if frame is None:
+            return
+        try:
+            new_frame = self._session.pull_record(tab.RECORD_TYPE, frame.rec_num)
+        except CommsError as e:
+            QMessageBox.critical(self, "Read failed", str(e))
+            return
+        self._dump.put(new_frame)
+        tab.set_dump(self._dump)
+        self._mark_dirty()
+
+    def _transfer_one_to(self, tab) -> None:
+        frame = tab.current_frame()
+        if frame is None:
+            return
+        try:
+            self._session.push_record(frame)
+        except CommsError as e:
+            QMessageBox.critical(self, "Send failed", str(e))
+
+    def _transfer_all(self, tab, *, pull: bool) -> None:
+        from ..model.constants import RECORD_COUNTS
+
+        record_type = tab.RECORD_TYPE
+        count = RECORD_COUNTS[record_type]
+        if pull:
+            fn = lambda: self._session.pull_type(record_type, list(range(count)))
+        else:
+            frames = list(self._dump.by_type(record_type))
+            fn = lambda: self._session.push_frames(frames)
+
+        def on_ok(result):
+            if pull:
+                for frame in result:
+                    self._dump.put(frame)
+                tab.set_dump(self._dump)
+            self._mark_dirty()
+
+        self._run_background(fn, on_ok=on_ok, on_fail=lambda msg: QMessageBox.critical(self, "Transfer failed", msg))
+
+    # --- full dump ---------------------------------------------------------------------------
+
+    def pull_full_dump(self) -> None:
+        if self._session is None:
+            QMessageBox.warning(self, "Not connected", "Connect to a device first.")
+            return
+        self._run_background(
+            self._session.pull_full_dump,
+            on_ok=lambda dump: (self.load_dump(dump), self._mark_dirty()),
+            on_fail=lambda msg: QMessageBox.critical(self, "Pull failed", msg),
+        )
+
+    def push_full_dump(self) -> None:
+        if self._session is None:
+            QMessageBox.warning(self, "Not connected", "Connect to a device first.")
+            return
+        if self._dump is None:
+            QMessageBox.warning(self, "Nothing to push", "Open or pull a dump first.")
+            return
+        if not self._confirm_send_advisory():
+            return
+        self._run_background(
+            lambda: self._session.push_full_dump(self._dump),
+            on_ok=lambda _r: None,
+            on_fail=lambda msg: QMessageBox.critical(self, "Push failed", msg),
+        )
+
+    # --- helpers -------------------------------------------------------------------------------
+
+    def _confirm_send_advisory(self) -> bool:
+        if self._advisory_shown:
+            return True
+        resp = QMessageBox.question(
+            self,
+            "Before sending",
+            "Put the device in Advanced MIDI mode (Utility menu → \"MIDI READY...\") "
+            "before sending data, per the manual. Writes are fire-and-forget — this "
+            "editor cannot confirm a write succeeded; use a From-Device read-back to verify.\n\n"
+            "Continue?",
+            QMessageBox.Yes | QMessageBox.No,
+        )
+        if resp == QMessageBox.Yes:
+            self._advisory_shown = True
+            return True
+        return False
+
+    def _run_background(self, fn, *, on_ok, on_fail) -> None:
+        progress = QProgressDialog("Working...", "Cancel", 0, 0, self)
+        progress.setWindowModality(Qt.WindowModal)
+        progress.setMinimumDuration(300)
+        runner = TransferRunner(fn, parent=self)
+        self._runner = runner
+
+        def cleanup():
+            progress.close()
+            self._runner = None
+
+        runner.ok.connect(lambda r: (cleanup(), on_ok(r)))
+        runner.failed.connect(lambda msg: (cleanup(), on_fail(msg)))
+        runner.progress.connect(lambda done, total, label: progress.setLabelText(f"{label} ({done}/{total})"))
+        progress.canceled.connect(runner.cancel)
+        runner.start()
 
 
 def main() -> None:
