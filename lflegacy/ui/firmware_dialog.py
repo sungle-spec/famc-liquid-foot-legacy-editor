@@ -110,6 +110,16 @@ class FirmwareLoaderDialog(QDialog):
         v2.addWidget(refresh)
         root.addWidget(g2)
 
+        rescue = QLabel(
+            "Recovering a non-responsive unit? Both manuals document a power-up override "
+            "that forces firmware-load mode directly: hold <b>S16</b> (Pro) or <b>S4</b> "
+            "(Junior) while powering on, and keep holding until it passes its startup tests. "
+            "See docs/FIRMWARE_LOADER.md for the full rescue-mode writeup."
+        )
+        rescue.setWordWrap(True)
+        rescue.setStyleSheet("color:#9aa4ad; font-size:11px;")
+        root.addWidget(rescue)
+
         g3 = QGroupBox("3 — Final checks")
         v3 = QVBoxLayout(g3)
         self.checks: list[QCheckBox] = []

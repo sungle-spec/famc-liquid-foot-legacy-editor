@@ -45,15 +45,52 @@ raw MIDI sysex message**, no app-level chunking, no acknowledgement. On top of t
 
 1. **Back up your rig first** (File → Save in the main editor) and confirm you can reopen it.
 2. Per the manual, **set the device's Sysex ID to 127** before attempting a firmware load —
-   this is stated as a hard requirement for firmware transfer.
-3. Put the device into its firmware-wait state (Utility menu → Advanced MIDI / firmware
-   loading, per the manual — the exact on-device path differs slightly between Pro and
-   Junior; consult your model's manual).
+   stated as a hard requirement for firmware transfer. In normal operation the device must
+   also be in **Preset mode**, not the menu system.
+3. Put the device into its firmware-wait state — either the normal path (Utility menu →
+   Advanced MIDI, recommended by the manual for "SYSEX dumps, FIRMWARE, or working with the
+   PC Editor") or the **power-up rescue override** below, which is the one to use if the unit
+   is too damaged to navigate its menu.
 4. Only have **one** MIDI-In source physically connected — the Pro manual specifically warns
    that connecting two can damage the unit (see the rear-panel MIDI IN> switch note in
    [USER_GUIDE.md](../USER_GUIDE.md)).
 5. Have the firmware file **from a source you trust**, matching your exact model. This tool
    cannot confirm either of those things for you.
+
+## Power-up rescue override — a documented firmware-wait entry point
+
+Both manuals list power-up button overrides: hold the button, then power the unit on, and
+keep holding until it passes its startup tests. One combo exists specifically to force
+firmware-load mode — the closest thing this device family has to the LF+'s "hold B7 while
+powering on" bricked-unit recovery path:
+
+| Model | Combo | Effect |
+|---|---|---|
+| Pro | **S16 + Power On** | MIDI/Firmware Load (troubleshoot mode) |
+| Junior | **S4 + Power On** | MIDI/Firmware Load (troubleshoot mode) |
+
+Two adjacent overrides exist on the same table and may be worth knowing about even though
+they aren't firmware-specific: **S13 + Power On** ("Special Utility Processing — will detect
+what needs processing") and **S15 + Power On** ("Normal power-on w/override, troubleshoot
+mode"). `MENU + Power On` is the full memory-erase override — unrelated to firmware, but
+listed right next to these, so don't reach for it by mistake.
+
+The device also has its own safety net: if a firmware update is interrupted by power loss
+mid-flash, **the unit automatically resumes loading firmware on the next power-on** rather
+than staying bricked — per both manuals' "Turning the Power On" notes.
+
+## If you get `FL-100-xxx-xxx-xxx`
+
+Per the manual, this means the device considers incoming data corrupt or too fast to trust,
+and it's the one documented firmware-specific error code. Its fix, per the manual, is to
+**shorten the delay between buffers or increase the transmit speed** of whatever's sending —
+worded for tools (MIDI-OX and, per the manual, the original PC/MAC editor) that chunk the
+send into buffers with an inter-buffer delay (256 buffers/256 bytes/40ms, or 1024
+buffers/1024 bytes/70ms, are the manual's suggested settings). **This loader does not chunk
+at all** — it sends the whole file as one MIDI message, matching what the decompiled JAR
+itself does, and lets the MIDI interface/OS driver pace it over the physical 31.25 kbaud DIN
+link. If you hit this error with this loader, there's currently no in-app way to slow it down;
+MIDI-OX with the manual's suggested buffer settings is the documented fallback.
 
 ## What you need
 
