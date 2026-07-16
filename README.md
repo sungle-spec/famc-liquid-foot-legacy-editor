@@ -24,8 +24,12 @@ against a physical Liquid Foot Pro or Junior**. Best-endeavours only:
   are **not yet verified against real hardware**. See [docs/LEGACY_PROTOCOL.md](docs/LEGACY_PROTOCOL.md).
 - Device writes are **fire-and-forget** (the original protocol has no acknowledgement). The
   editor never claims a write succeeded — use the **Read Back & Compare** action to confirm.
-- **No firmware flashing** is implemented (brick risk without hardware to recover from a
-  failed flash).
+- **Firmware flashing** (Tools → Firmware Loader...) is implemented but has a meaningfully
+  thinner safety net than it sounds: no known-good firmware sample for this device family
+  exists anywhere in the material this project was built from, so unlike the companion LF+
+  firmware loader, there is no hash allowlist and no confirmed firmware header to check a
+  file against. Heavily gated (checklist + typed confirmation) but genuinely brick-capable —
+  read [docs/FIRMWARE_LOADER.md](docs/FIRMWARE_LOADER.md) before using it.
 
 If you own a Liquid Foot Pro or Junior, a real device backup or a capture of a MIDI
 conversation with the original editor would let the unverified parts be confirmed — see
@@ -59,6 +63,8 @@ python -m lflegacy
 - [docs/JAR_DIVERGENCES.md](docs/JAR_DIVERGENCES.md) — every place this editor deliberately
   differs from the original Java editor's (buggy) behaviour, and why.
 - [docs/BUILD.md](docs/BUILD.md) — building standalone packages.
+- [docs/FIRMWARE_LOADER.md](docs/FIRMWARE_LOADER.md) — the integrated firmware loader and why
+  its safety guarantees are weaker than the companion LF+ tool's. Read before use.
 
 ## License
 

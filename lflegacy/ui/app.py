@@ -23,6 +23,7 @@ from ..comms.errors import CommsError
 from ..comms.transport import MidiTransport
 from .device_panel import DevicePanel
 from .device_session import DeviceSession
+from .firmware_dialog import FirmwareLoaderDialog
 from .tabs import (
     GlobalTab,
     IASwitchTab,
@@ -142,6 +143,15 @@ class MainWindow(QMainWindow):
         menu.addSeparator()
         menu.addAction("Quit", self.close)
 
+        tools = self.menuBar().addMenu("&Tools")
+        fw_act = QAction("Firmware Loader...", self)
+        fw_act.setToolTip(
+            "Send a firmware image to the device. Can permanently damage your hardware -- "
+            "see docs/FIRMWARE_LOADER.md before use."
+        )
+        fw_act.triggered.connect(self.open_firmware_loader)
+        tools.addAction(fw_act)
+
     # --- file I/O --------------------------------------------------------------------------
 
     def open_file(self) -> None:
@@ -184,6 +194,22 @@ class MainWindow(QMainWindow):
         self._path = path
         self._dirty = False
         self._update_title()
+
+    def open_firmware_loader(self) -> None:
+        resp = QMessageBox.warning(
+            self,
+            "Open Firmware Loader?",
+            "Firmware flashing can permanently damage (\"brick\") your device. This editor "
+            "has never been tested against real hardware, and there is no known-good "
+            "firmware sample for this device family to verify a file against -- see "
+            "docs/FIRMWARE_LOADER.md.\n\nOpen the loader anyway?",
+            QMessageBox.Cancel | QMessageBox.Yes,
+            QMessageBox.Cancel,
+        )
+        if resp != QMessageBox.Yes:
+            return
+        dialog = FirmwareLoaderDialog(self)
+        dialog.exec()
 
     def _mark_dirty(self) -> None:
         self._dirty = True

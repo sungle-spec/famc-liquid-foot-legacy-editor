@@ -42,12 +42,15 @@ firmware-level tools produce. **File → Open** loads one; the app tolerates unk
 truncated records without dropping them, and **Save** never reorders what it doesn't
 recognize.
 
-## What's not supported
+## What's not supported (or barely)
 
-- **Firmware flashing** is intentionally not implemented — with no hardware to recover from a
-  failed flash, that's out of scope for a from-scratch reimplementation. Use the original
-  Java editor or MIDI-OX for firmware updates, with **Sysex ID set to 127** as the manual
-  requires.
+- **Firmware flashing** (Tools → Firmware Loader...) is implemented but has essentially no
+  safety net for this device family — no known-good firmware sample exists anywhere in this
+  project's reference material, so there's no hash allowlist and no confirmed header check,
+  unlike the companion LF+ tool. It's heavily gated (checklist + typed confirmation) but
+  genuinely brick-capable. Read [docs/FIRMWARE_LOADER.md](docs/FIRMWARE_LOADER.md) in full
+  before using it — or use the original Java editor or MIDI-OX instead, with **Sysex ID set
+  to 127** as the manual requires.
 - **IA-Switch, Config, and Sysex-Msg records are unverified against hardware** — see
   [docs/LEGACY_PROTOCOL.md](docs/LEGACY_PROTOCOL.md#contributing-real-world-data). Preset,
   Song, and Setlist are verified byte-exact against a real 2009 backup.

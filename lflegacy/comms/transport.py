@@ -90,3 +90,35 @@ class MidiTransport:
                 p and p.close()
             except Exception:
                 pass
+
+
+class MidiOutputTransport:
+    """Output-only MIDI carrier. Firmware sending (see firmware.py) is fire-and-forget with
+    no reply protocol to parse, so it doesn't need an input port at all -- unlike
+    MidiTransport, which read/write device comms requires. `read_*`/`flush_input` are no-ops
+    so this still satisfies the Transport protocol shape."""
+
+    def __init__(self, out_name: str):
+        import mido  # lazy
+
+        self._mido = mido
+        self.out = mido.open_output(out_name)
+
+    def send(self, data: bytes) -> None:
+        msg = self._mido.Message("sysex", data=list(data[1:-1]))
+        self.out.send(msg)
+
+    def read_frames(self, idle_timeout: float = 1.0, overall_timeout: float = 10.0) -> list[bytes]:
+        return []
+
+    def read_one_frame(self, overall_timeout: float = 3.0) -> bytes:
+        return b""
+
+    def flush_input(self) -> None:
+        pass
+
+    def close(self) -> None:
+        try:
+            self.out.close()
+        except Exception:
+            pass
