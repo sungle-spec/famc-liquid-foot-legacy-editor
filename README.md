@@ -13,6 +13,10 @@ increasingly hard to run on modern systems. This project rebuilds it in **Python
 
 ## ⚠️ Status: no physical hardware available
 
+**Latest release: [v0.1.0](https://github.com/sungle-spec/famc-liquid-foot-legacy-editor/releases/tag/v0.1.0)**
+— packaged bundles for macOS, Windows, and Linux; see [Download](#download) and
+[CHANGELOG.md](CHANGELOG.md).
+
 This editor was built entirely from the manufacturer's manuals, a decompiled copy of the
 original Java editor, and one real-world device backup (`.syx`). It has **not been tested
 against a physical Liquid Foot Pro or Junior**. Best-endeavours only:
@@ -85,6 +89,7 @@ See [docs/BUILD.md](docs/BUILD.md) to build a standalone bundle yourself.
 - [docs/BUILD.md](docs/BUILD.md) — building standalone packages.
 - [docs/FIRMWARE_LOADER.md](docs/FIRMWARE_LOADER.md) — the integrated firmware loader and why
   its safety guarantees are weaker than the companion LF+ tool's. Read before use.
+- [CHANGELOG.md](CHANGELOG.md) — notable changes per release.
 
 ## License
 
