@@ -13,11 +13,11 @@ never silently on by default where it would change wire bytes.
 131-value payload (`midiOn` 60 + `midiOff` 60 + `iaType` 1 + `SyncDevice` 1 +
 `SyncDeviceEffectID1` 1 + `SyncDeviceEffectID2` 1 + `config` 7 = 131, matching
 `IAS_LENGTH`) has no room for it, and the byte-count confirms there is no hidden slot. IA
-switches are identified by number only (1–64), as the manuals' front-panel UI implies.
+switches are identified by number only (1–64), as the manuals' front-panel UI implies. The original
+keeps names in its own preferences file (`LiquidConfig.dat`), one list per computer.
 
-**This editor:** does not model an IA-Switch name at all — `model/iaswitch.py` has no `name`
-property. Any switch-naming UI (if added later) must be editor-local metadata, not something
-sent to or read from the device.
+**This editor:** does the same, in `ui/ia_names.py`. `model/iaswitch.py` has no `name` property, and
+names are never sent to the device or saved in a `.syx`.
 
 ## SysexMSG `sysexdatalength` slot is dead — always mirrors `sysexlink`
 
@@ -61,6 +61,17 @@ original evidently intended:
 The original silently rewrites out-of-range bytes as it loads a record: a preset tempo under 31
 becomes 100, unused MIDI cells become `70 00 00`. We show the same value but leave the stored bytes
 alone until you edit the field, so opening and saving a file never changes it.
+
+## Replies are checked
+
+The original accepts any reply of the right size: a damaged one, or a different record from the one it
+asked for, is stored without a word. Ours asks again. A reply with a bad checksum is accepted only if
+the same bytes arrive twice, in case real units compute some checksums differently from the editor.
+
+## Config is sent under the ID it arrived with
+
+The original puts Config's own Sysex ID setting in that message's header, so after changing the setting
+it sends to the *new* ID. Ours keeps the ID the record came with. With the default of 127 they agree.
 
 ## Config's two stray bytes
 

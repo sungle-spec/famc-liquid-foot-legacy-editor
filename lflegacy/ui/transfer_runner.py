@@ -1,6 +1,5 @@
 """Generic background worker for device-session calls, so the UI thread never blocks on
-MIDI I/O. Wraps any zero-argument callable (typically a DeviceSession method bound with the
-arguments already applied via a lambda/partial)."""
+MIDI I/O. Calls `fn(progress_cb=..., cancel_event=...)`, matching DeviceSession's bulk methods."""
 from __future__ import annotations
 
 import threading
@@ -14,7 +13,7 @@ class TransferRunner(QThread):
     failed = Signal(str)
     progress = Signal(int, int, str)  # done, total, label
 
-    def __init__(self, fn: Callable[[], object], parent=None):
+    def __init__(self, fn: Callable[..., object], parent=None):
         super().__init__(parent)
         self._fn = fn
         self.cancel_event = threading.Event()
@@ -27,7 +26,7 @@ class TransferRunner(QThread):
 
     def run(self) -> None:
         try:
-            result = self._fn()
+            result = self._fn(progress_cb=self.progress_cb, cancel_event=self.cancel_event)
         except Exception as e:  # noqa: BLE001 -- surface any comms error to the UI thread
             self.failed.emit(str(e))
         else:

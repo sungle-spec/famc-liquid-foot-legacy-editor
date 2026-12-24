@@ -21,6 +21,7 @@ class FakeSession:
     def __init__(self):
         self.pushed: list[Frame] = []
         self.pull_record_calls: list[tuple[int, int]] = []
+        self.missing: list[tuple[int, int]] = []
 
     def pull_record(self, type_: int, rec_num: int) -> Frame:
         self.pull_record_calls.append((type_, rec_num))
@@ -35,16 +36,16 @@ class FakeSession:
     def push_record(self, frame: Frame) -> None:
         self.pushed.append(frame)
 
-    def pull_type(self, type_: int, rec_nums: list[int]) -> list[Frame]:
+    def pull_type(self, type_: int, rec_nums: list[int], **_kw) -> list[Frame]:
         return [self.pull_record(type_, n) for n in rec_nums]
 
-    def push_frames(self, frames: list[Frame]) -> None:
+    def push_frames(self, frames: list[Frame], **_kw) -> None:
         self.pushed.extend(frames)
 
-    def pull_full_dump(self):
+    def pull_full_dump(self, **_kw):
         return Dump(frames=[Frame.new(5, rec_num=0, values=[0] * 37)])
 
-    def push_full_dump(self, dump) -> None:
+    def push_full_dump(self, dump, **_kw) -> None:
         self.pushed.extend(f for f in dump.frames if isinstance(f, Frame))
 
     def read_back_compare(self, frame: Frame) -> bool:

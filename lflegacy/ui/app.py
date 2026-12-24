@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..codec.dump import Dump
+from ..codec.frame import TYPE_NAMES
 from ..comms.errors import CommsError
 from ..comms.transport import MidiTransport
 from ..model import wrap
@@ -27,6 +28,7 @@ from ..model.blank import BLANKABLE_TYPES, add_missing, blank_values
 from .device_panel import DevicePanel
 from .device_session import DeviceSession
 from .firmware_dialog import FirmwareLoaderDialog
+from .ia_names import IANames
 from .tabs import (
     GlobalTab,
     IASwitchTab,
@@ -105,6 +107,10 @@ class MainWindow(QMainWindow):
             tab.header.transfer.connect(lambda kind, t=tab: self._on_transfer(t, kind))
 
         self.global_tab.dirty.connect(self._push_device_names)
+        self.ia_names = IANames(parent=self)
+        self.iaswitch_tab.set_names(self.ia_names)
+        self.ia_names.changed.connect(self._push_ia_names)
+        self._push_ia_names()
 
         self._build_device_panel()
         self._build_toolbar()
@@ -378,6 +384,9 @@ class MainWindow(QMainWindow):
             frames = sorted(self._dump.by_type(type_), key=lambda f: f.rec_num)
             rows = [f"{f.rec_num + 1}   {wrap(f).name}" for f in frames]
             blocks.append("\n".join([title, "-" * len(title), *rows]) + "\n")
+        named = [f"{n + 1}   {self.ia_names.get(n)}" for n in range(64) if self.ia_names.get(n)]
+        if named:  # the only written record of these outside this computer
+            blocks.append("\n".join(["IA SWITCHES", "-----------", *named]) + "\n")
         return "\n\n".join(blocks)
 
     def load_dump(self, dump: Dump) -> None:
@@ -386,6 +395,10 @@ class MainWindow(QMainWindow):
             getattr(self, attr).set_dump(dump)
         self.tabs.setEnabled(True)
         self._push_device_names()
+
+    def _push_ia_names(self) -> None:
+        self.preset_tab.ia_states.set_names(self.ia_names)
+        self.global_tab.set_ia_names(self.ia_names)
 
     def _push_device_names(self) -> None:
         names = self.global_tab.device_names_list()
@@ -475,7 +488,7 @@ class MainWindow(QMainWindow):
         self._settings.setValue("midi/out", out_name)
         self._settings.setValue("midi/in", in_name)
 
-        def do_connect():
+        def do_connect(**_progress):
             transport = MidiTransport(out_name, in_name)
             session = DeviceSession(transport)
             info = session.connect()
@@ -596,17 +609,22 @@ class MainWindow(QMainWindow):
         record_type = tab.RECORD_TYPE
         count = RECORD_COUNTS[record_type]
         if pull:
-            fn = lambda: self._session.pull_type(record_type, list(range(count)))
+            fn = lambda **kw: self._session.pull_type(record_type, list(range(count)), **kw)
         else:
             frames = list(self._dump.by_type(record_type))
-            fn = lambda: self._session.push_frames(frames)
+            fn = lambda **kw: self._session.push_frames(frames, **kw)
 
         def on_ok(result):
             if pull:
                 for frame in result:
                     self._dump.put(frame)
                 self._reload_tabs()
-            self._mark_dirty()
+                self._mark_dirty()
+                if self._session.missing:
+                    QMessageBox.warning(
+                        self, "Some records weren't read",
+                        f"Couldn't read {self._missing_text()}. They keep what the open file had.",
+                    )
 
         self._run_background(fn, on_ok=on_ok, on_fail=lambda msg: QMessageBox.critical(self, "Transfer failed", msg))
 
@@ -616,11 +634,30 @@ class MainWindow(QMainWindow):
         if self._session is None:
             QMessageBox.warning(self, "Not connected", "Connect to a device first.")
             return
+        if not self._confirm_discard():
+            return
+
+        def on_ok(dump):
+            if self._session.missing and QMessageBox.question(
+                self, "Some records weren't read",
+                f"Couldn't read {self._missing_text()}. Replace the open file with what was read?",
+                QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel,
+            ) != QMessageBox.Yes:
+                return
+            self.load_dump(dump)
+            self._path = None  # it's the unit's contents now, not the file that was open
+            self._mark_dirty()
+
         self._run_background(
-            self._session.pull_full_dump,
-            on_ok=lambda dump: (self.load_dump(dump), self._mark_dirty()),
-            on_fail=lambda msg: QMessageBox.critical(self, "Pull failed", msg),
+            self._session.pull_full_dump, on_ok=on_ok,
+            on_fail=lambda msg: QMessageBox.critical(
+                self, "Full dump not read", f"{msg[:1].upper()}{msg[1:]}.\n\nThe open file hasn't been changed."),
         )
+
+    def _missing_text(self) -> str:
+        items = [f"{TYPE_NAMES[t]} {n + 1}" for t, n in self._session.missing]
+        more = f" and {len(items) - 8} more" if len(items) > 8 else ""
+        return ", ".join(items[:8]) + more
 
     def push_full_dump(self) -> None:
         if self._session is None:
@@ -632,7 +669,7 @@ class MainWindow(QMainWindow):
         if not self._confirm_send_advisory():
             return
         self._run_background(
-            lambda: self._session.push_full_dump(self._dump),
+            lambda **kw: self._session.push_full_dump(self._dump, **kw),
             on_ok=lambda _r: None,
             on_fail=lambda msg: QMessageBox.critical(self, "Push failed", msg),
         )
@@ -660,6 +697,7 @@ class MainWindow(QMainWindow):
         progress = QProgressDialog("Working...", "Cancel", 0, 0, self)
         progress.setWindowModality(Qt.WindowModal)
         progress.setMinimumDuration(300)
+        progress.setAutoReset(False)
         runner = TransferRunner(fn, parent=self)
         self._runner = runner
 
@@ -669,7 +707,14 @@ class MainWindow(QMainWindow):
 
         runner.ok.connect(lambda r: (cleanup(), on_ok(r)))
         runner.failed.connect(lambda msg: (cleanup(), on_fail(msg)))
-        runner.progress.connect(lambda done, total, label: progress.setLabelText(f"{label} ({done}/{total})"))
+
+        def show_progress(done, total, label):
+            if self._runner is runner:  # ignore anything still queued after it finished
+                progress.setMaximum(total)
+                progress.setLabelText(f"{label} ({done}/{total})")
+                progress.setValue(done)
+
+        runner.progress.connect(show_progress)
         progress.canceled.connect(runner.cancel)
         runner.start()
 

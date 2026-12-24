@@ -12,6 +12,10 @@ class _FakeMidoMessage:
         self.type = type
         self.data = list(data or [])
 
+    @classmethod
+    def from_bytes(cls, data):
+        return cls("sysex", data=list(data[1:-1]))
+
 
 class _FakePort:
     def __init__(self):

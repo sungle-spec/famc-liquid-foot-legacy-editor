@@ -4,7 +4,7 @@ it's directly unit-testable against FakeTransport (see tests/fake_transport.py).
 from __future__ import annotations
 
 from ..codec.dump import Dump
-from ..codec.frame import Frame
+from ..codec.frame import TYPE_NAMES, Frame
 from ..comms import protocol as P
 from ..comms.transport import Transport
 from ..model.config import MODEL_JR, MODEL_PRO
@@ -23,6 +23,7 @@ class DeviceSession:
         self.dev_id = dev_id
         self.timing = timing or P.Timing()
         self.info: P.DeviceInfo | None = None
+        self.missing: list[tuple[int, int]] = []  # (type, rec_num) the last bulk read skipped
 
     def connect(self) -> P.DeviceInfo:
         self.info = P.connection_test(self.transport, dev_id=self.dev_id, timing=self.timing)
@@ -58,11 +59,17 @@ class DeviceSession:
     def pull_type(
         self, type_: int, rec_nums: list[int], *, progress_cb=None, cancel_event=None
     ) -> list[Frame]:
-        op = P.OP_FOR_TYPE[type_]
-        return P.pull_records(
-            self.transport, op, rec_nums, dev_id=self.dev_id, timing=self.timing,
-            progress_cb=progress_cb, cancel_event=cancel_event,
+        self.missing = []
+        return self._pull(type_, rec_nums, progress_cb, cancel_event)
+
+    def _pull(self, type_, rec_nums, progress_cb, cancel_event) -> list[Frame]:
+        skipped: list[int] = []
+        frames = P.pull_records(
+            self.transport, P.OP_FOR_TYPE[type_], rec_nums, dev_id=self.dev_id, timing=self.timing,
+            progress_cb=progress_cb, cancel_event=cancel_event, missing=skipped,
         )
+        self.missing += [(type_, n) for n in skipped]
+        return frames
 
     def push_frames(self, frames: list[Frame], *, progress_cb=None, cancel_event=None) -> None:
         P.send_records(
@@ -73,7 +80,9 @@ class DeviceSession:
     def pull_full_dump(self, *, progress_cb=None, cancel_event=None) -> Dump:
         """Requires firmware >= 1.30 (MidiFootController.java NEEDED_FIRMWARE_MIN) -- the
         same per-record request mechanism used for a single record, swept over every slot
-        of every type."""
+        of every type. Records skipped along the way are listed in `self.missing`; a unit that
+        stops answering, or a cancel, raises instead of returning part of a rig."""
+        self.missing = []
         if self.info is None:
             self.connect()
         P.require_partial_dump_support(self.info)
@@ -86,15 +95,11 @@ class DeviceSession:
 
             def relay(done, _total, rec_num, base=done_so_far, t=type_):
                 if progress_cb is not None:
-                    progress_cb(base + done, total, f"type {t} rec {rec_num}")
+                    progress_cb(base + done, total, f"{TYPE_NAMES[t]} {rec_num + 1}")
 
-            frames = self.pull_type(
-                type_, list(range(count)), progress_cb=relay, cancel_event=cancel_event
-            )
+            frames = self._pull(type_, list(range(count)), relay, cancel_event)
             all_frames.extend(frames)
             done_so_far += count
-            if cancel_event is not None and cancel_event.is_set():
-                break
         return Dump(frames=all_frames)
 
     def push_full_dump(self, dump: Dump, *, progress_cb=None, cancel_event=None) -> None:

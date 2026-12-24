@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from lflegacy.codec.frame import Frame, int_to_nibbles
-from lflegacy.comms.errors import FirmwareTooOld, NoReply
+from lflegacy.comms.errors import Cancelled, FirmwareTooOld, NoReply
 from lflegacy.comms import protocol as P
 
 from .fake_transport import FakeTransport
@@ -161,15 +161,14 @@ def test_pull_records_collects_all():
     assert [f.rec_num for f in frames] == [0, 1, 2]
 
 
-def test_pull_records_bails_out_after_max_consecutive_misses():
+def test_pull_records_gives_up_after_consecutive_misses():
     transport = FakeTransport(on_send=lambda req: None)
-    frames = P.pull_records(
-        transport, P.OP_GET_PRESET, list(range(100)), timing=ZERO_TIMING,
-        max_consecutive_misses=5,
-    )
-    assert frames == []
-    # 5 misses x 1 attempt each (retries=0 inside pull_records) = 5 sends, not 100.
-    assert len(transport.sent) == 5
+    with pytest.raises(NoReply, match="stopped answering"):
+        P.pull_records(
+            transport, P.OP_GET_PRESET, list(range(100)), timing=ZERO_TIMING,
+            max_consecutive_misses=5,
+        )
+    assert len(transport.sent) == 10  # 5 records, each tried twice; not all 100
 
 
 def test_pull_records_progress_callback_and_cancel():
@@ -188,11 +187,12 @@ def test_pull_records_progress_callback_and_cancel():
         if done == 2:
             cancel.set()
 
-    frames = P.pull_records(
-        transport, P.OP_GET_PRESET, [0, 1, 2, 3, 4], timing=ZERO_TIMING,
-        progress_cb=progress, cancel_event=cancel,
-    )
-    assert len(frames) == 2
+    with pytest.raises(Cancelled):
+        P.pull_records(
+            transport, P.OP_GET_PRESET, [0, 1, 2, 3, 4], timing=ZERO_TIMING,
+            progress_cb=progress, cancel_event=cancel,
+        )
+    assert len(transport.sent) == 2
     assert seen[-1][0] == 2
 
 
@@ -232,7 +232,8 @@ def test_send_records_respects_cancel_event():
         if done == 2:
             cancel.set()
 
-    P.send_records(transport, frames, timing=ZERO_TIMING, progress_cb=progress, cancel_event=cancel)
+    with pytest.raises(Cancelled):
+        P.send_records(transport, frames, timing=ZERO_TIMING, progress_cb=progress, cancel_event=cancel)
     assert len(transport.sent) == 2
 
 

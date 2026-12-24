@@ -264,6 +264,11 @@ class GlobalTab(QWidget):
         self._config.set_midi_chan_pc_offset(channel, v)
         self.dirty.emit()
 
+    def set_ia_names(self, names) -> None:
+        for box in (self.menu_hold_1, self.menu_hold_2):
+            for n in range(64):
+                box.setItemText(n + 1, names.label(n))
+
     def _on_expression(self) -> None:
         if not self._loading:
             self.dirty.emit()

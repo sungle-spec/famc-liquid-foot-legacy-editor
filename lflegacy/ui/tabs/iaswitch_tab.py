@@ -1,8 +1,6 @@
-"""IA SWITCHES tab. IA switches have no name field on the wire -- see
-docs/JAR_DIVERGENCES.md -- so where the other tabs show a name, this shows a computed
-"Switch Not Linked" / "Clone of IA Switch N" status label instead (mirroring the original's
-"Switch Not Linked" LCD text). A single MIDI table is shared between the ON and OFF message
-banks via a banner button that flips which bank is bound, and a 64-button "Switch Group
+"""IA SWITCHES tab. The pedal stores no name for an IA switch (docs/JAR_DIVERGENCES.md), so the
+name shown here is kept on this computer (ui/ia_names.py), as in the original editor. One MIDI
+table is shared between the ON and OFF banks via a banner button, and a 64-button "Switch Group
 Indicator Dash" highlights switches sharing the current record's group (click to jump)."""
 from __future__ import annotations
 
@@ -13,6 +11,7 @@ from PySide6.QtWidgets import (
     QGroupBox,
     QHBoxLayout,
     QLabel,
+    QMessageBox,
     QPushButton,
     QSpinBox,
     QVBoxLayout,
@@ -22,6 +21,7 @@ from PySide6.QtWidgets import (
 from ...model import wrap
 from ...model.constants import IA_SWITCH_TYPES, SYNC_DEVICE_EFFECTS, SYNC_DEVICE_NAMES
 from ..components import RecordHeader, section
+from ..ia_names import MAX_LENGTH, IANames
 from ..midi_grid import MidiGrid
 from .base import RecordTab
 
@@ -46,6 +46,10 @@ class GroupIndicatorDash(QGroupBox):
             grid.addWidget(b, n // 8, n % 8)
         self.jump = lambda _i: None  # replaced by the owning tab
 
+    def set_names(self, names: IANames) -> None:
+        for n, b in enumerate(self._buttons):
+            b.setToolTip(names.get(n))
+
     def bind(self, groups: list[int], current_group: int) -> None:
         for n, b in enumerate(self._buttons):
             # Group 0 means "no group", so it never lights anything up.
@@ -62,12 +66,18 @@ class IASwitchTab(RecordTab):
         super().__init__()
         lay = QVBoxLayout(self)
 
-        self.header = RecordHeader("IA Switch", has_name=False)
+        self.names: IANames | None = None  # supplied by MainWindow
+        self.header = RecordHeader("IA Switch", has_name=True)
+        self.header.name.setMaxLength(MAX_LENGTH)
+        self.header.name.setPlaceholderText("Name this switch")
+        self.header.name.setToolTip(
+            "Kept on this computer, not in the file: the Liquid-Foot has nowhere to store it"
+        )
         self.header.record_changed.connect(self.goto)
         lay.addWidget(self.header)
 
-        self.status_label = QLabel("Switch Not Linked")
-        self.status_label.setObjectName("lcd")
+        self.status_label = QLabel()
+        self.status_label.setObjectName("sectionNote")
         lay.addWidget(self.status_label)
 
         opts = QGroupBox("Options")
@@ -156,8 +166,27 @@ class IASwitchTab(RecordTab):
 
     def _status_text(self, ia) -> str:
         if ia.clone_of:
-            return f"Clone of IA Switch {ia.clone_of}"
-        return "Switch Not Linked"
+            n = ia.clone_of - 1
+            other = self.names.label(n) if self.names and n < _SWITCH_COUNT else f"IA #{n + 1}"
+            return f"Clone of {other}"
+        return "Names are kept on this computer. The Liquid-Foot itself only knows switch numbers."
+
+    def set_names(self, names: IANames) -> None:
+        self.names = names
+        names.changed.connect(self._on_names_changed)
+        self._on_names_changed()
+
+    def _on_names_changed(self) -> None:
+        self.dash.set_names(self.names)
+        ia = self.current_record()
+        if ia is not None:
+            self.status_label.setText(self._status_text(ia))
+
+    def _rename(self, text: str) -> None:
+        try:
+            self.names.set(self.current_frame().rec_num, text)
+        except OSError as e:
+            QMessageBox.warning(self, "Name not saved", f"The name will be lost when you quit.\n\n{e}")
 
     def _load_index(self, idx: int) -> None:
         ia = self.current_record()
@@ -165,6 +194,8 @@ class IASwitchTab(RecordTab):
             return
         self._loading = True
         self.header.set_index(idx)
+        if self.names is not None:
+            self.header.bind_name(lambda: self.names.get(ia.rec_num), self._rename)
         self.status_label.setText(self._status_text(ia))
         self.switch_type.setCurrentIndex(ia.switch_type if ia.switch_type < 5 else 0)
         self.sync_device.setCurrentIndex(ia.sync_device if ia.sync_device in SYNC_DEVICE_NAMES else 0)

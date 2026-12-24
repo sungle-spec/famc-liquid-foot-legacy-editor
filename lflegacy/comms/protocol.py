@@ -10,8 +10,16 @@ import time
 from dataclasses import dataclass
 from typing import Callable
 
-from ..codec.frame import SYSEX_END, SYSEX_START, Frame, FrameError, int_to_nibbles
-from .errors import FirmwareTooOld, NoReply
+from ..codec.frame import (
+    SYSEX_END,
+    SYSEX_START,
+    TYPE_LAYOUT,
+    Frame,
+    FrameError,
+    RecNum,
+    int_to_nibbles,
+)
+from .errors import Cancelled, FirmwareTooOld, NoReply
 from .transport import Transport
 
 # Request opcodes (frame byte 5 in a request; byte 6 (sub) is 0x02, vs 0x01 in a dump).
@@ -91,15 +99,25 @@ def parse_connection_reply(raw: bytes) -> DeviceInfo:
     )
 
 
+def _ask(transport: Transport, request: bytes, timeout: float, timing: Timing) -> bytes:
+    """Send a request and return the first message that isn't our own request coming back
+    (which happens with MIDI Thru on, or an interface that loops). b"" on silence."""
+    transport.flush_input()
+    time.sleep(timing.pre_send_delay)
+    transport.send(request)
+    deadline = time.monotonic() + timeout
+    while True:
+        raw = transport.read_one_frame(overall_timeout=max(0.0, deadline - time.monotonic()))
+        if raw != request:
+            return raw
+
+
 def connection_test(
     transport: Transport, *, dev_id: int = 0x7F, timing: Timing | None = None
 ) -> DeviceInfo:
     """MidiFootController.java GetFootControllerConnected (~L112-135)."""
     timing = timing or Timing()
-    transport.flush_input()
-    time.sleep(timing.pre_send_delay)
-    transport.send(build_request(OP_CONNECTION_TEST, 0, dev_id))
-    raw = transport.read_one_frame(overall_timeout=timing.connection_timeout)
+    raw = _ask(transport, build_request(OP_CONNECTION_TEST, 0, dev_id), timing.connection_timeout, timing)
     if not raw:
         raise NoReply("no reply to connection test")
     return parse_connection_reply(raw)
@@ -134,19 +152,21 @@ def pull_record(
     timing: Timing | None = None,
     retries: int = 1,
 ) -> Frame:
-    """Request one record and wait for its reply, retrying up to `retries` extra times on
-    silence (MidiFootController.java's LoadPreset retries once on an empty reply, ~L606)."""
+    """Request one record and wait for its reply, trying up to `retries` more times if it is
+    missing, damaged, or not the record asked for. (The original checks none of that.)
+
+    A reply whose checksum is wrong is asked for again, and accepted only if the very same bytes
+    come back twice: noise on the line doesn't repeat, whereas a unit that simply computes its
+    checksum differently would. The caller can still see `frame.checksum_ok`."""
     timing = timing or Timing()
     is_long = op in (OP_GET_PRESET, OP_GET_IASWITCH)
     overall = timing.reply_timeout_long if is_long else timing.reply_timeout_short
     expected_type = REPLY_TYPE_FOR_OP[op]
 
     last_error: Exception = NoReply("pull_record: no attempts made")
+    damaged = b""
     for _ in range(retries + 1):
-        transport.flush_input()
-        time.sleep(timing.pre_send_delay)
-        transport.send(build_request(op, rec_num, dev_id))
-        raw = transport.read_one_frame(overall_timeout=overall)
+        raw = _ask(transport, build_request(op, rec_num, dev_id), overall, timing)
         if not raw:
             last_error = NoReply(f"no reply requesting type {expected_type} rec {rec_num}")
             continue
@@ -159,6 +179,13 @@ def pull_record(
             last_error = NoReply(
                 f"expected reply type {expected_type}, got {frame.type} for rec {rec_num}"
             )
+            continue
+        if TYPE_LAYOUT[expected_type].recnum is not RecNum.NONE and frame.rec_num != rec_num:
+            last_error = NoReply(f"asked for record {rec_num + 1} but was sent {frame.rec_num + 1}")
+            continue
+        if not frame.checksum_ok and raw != damaged:
+            damaged = raw
+            last_error = NoReply(f"record {rec_num + 1} arrived damaged (checksum mismatch)")
             continue
         return frame
     raise last_error
@@ -173,26 +200,29 @@ def pull_records(
     timing: Timing | None = None,
     progress_cb: ProgressCB | None = None,
     cancel_event=None,
-    max_consecutive_misses: int = 30,
+    max_consecutive_misses: int = 3,
+    missing: list[int] | None = None,
 ) -> list[Frame]:
-    """Pull a range of records of one type, in order. Bails out early (returning what it
-    has so far) if `max_consecutive_misses` requests in a row get no reply -- bounds
-    worst-case time when a device has stopped answering -- or if `cancel_event` is set."""
+    """Pull a range of records of one type, in order. A record that can't be read after a retry
+    is skipped and its number appended to `missing`. Raises NoReply once
+    `max_consecutive_misses` fail in a row (the unit has stopped answering) and Cancelled if
+    `cancel_event` is set, so a caller can't mistake part of a rig for all of it."""
     timing = timing or Timing()
     out: list[Frame] = []
     misses = 0
     total = len(rec_nums)
     for i, rec_num in enumerate(rec_nums):
         if cancel_event is not None and cancel_event.is_set():
-            break
+            raise Cancelled(f"cancelled after {len(out)} of {total} records")
         try:
-            frame = pull_record(transport, op, rec_num, dev_id=dev_id, timing=timing, retries=0)
-            out.append(frame)
+            out.append(pull_record(transport, op, rec_num, dev_id=dev_id, timing=timing))
             misses = 0
-        except NoReply:
+        except (NoReply, FrameError) as e:
             misses += 1
+            if missing is not None:
+                missing.append(rec_num)
             if misses >= max_consecutive_misses:
-                break
+                raise NoReply(f"the Liquid-Foot stopped answering ({e})") from e
         if progress_cb is not None:
             progress_cb(i + 1, total, rec_num)
     return out
@@ -221,7 +251,7 @@ def send_records(
     total = len(frames)
     for i, frame in enumerate(frames):
         if cancel_event is not None and cancel_event.is_set():
-            break
+            raise Cancelled(f"cancelled after sending {i} of {total} records")
         send_record(transport, frame, timing=timing)
         if i < total - 1:
             time.sleep(timing.inter_record_delay)

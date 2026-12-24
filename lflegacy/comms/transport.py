@@ -51,9 +51,8 @@ class MidiTransport:
         self.inp = mido.open_input(in_name)
 
     def send(self, data: bytes) -> None:
-        # data already includes F0..F7; mido wants the bytes between (exclusive).
-        msg = self._mido.Message("sysex", data=list(data[1:-1]))
-        self.out.send(msg)
+        # One complete message: sysex including F0..F7, or a short message such as Program Change.
+        self.out.send(self._mido.Message.from_bytes(data))
 
     def read_frames(self, idle_timeout: float = 1.0, overall_timeout: float = 10.0) -> list[bytes]:
         frames: list[bytes] = []

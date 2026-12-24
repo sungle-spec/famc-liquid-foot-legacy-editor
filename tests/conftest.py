@@ -44,3 +44,11 @@ def _destroy_leaked_widgets():
 @pytest.fixture
 def real_dump_bytes() -> bytes:
     return REAL_DUMP_PATH.read_bytes()
+
+
+@pytest.fixture(autouse=True)
+def _private_ia_names(tmp_path, monkeypatch):
+    """Never read or write the developer's own saved switch names."""
+    from lflegacy.ui import ia_names
+
+    monkeypatch.setattr(ia_names, "default_path", lambda: tmp_path / "ia_switch_names.json")

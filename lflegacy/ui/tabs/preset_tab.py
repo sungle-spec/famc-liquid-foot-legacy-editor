@@ -62,6 +62,10 @@ class IAStateGrid(QGroupBox):
             self._buttons.append(b)
             grid.addWidget(b, n // 8, n % 8)
 
+    def set_names(self, names) -> None:
+        for n, b in enumerate(self._buttons):
+            b.setToolTip(names.get(n))
+
     def bind(self, preset: Preset) -> None:
         self._preset = preset
         for n, b in enumerate(self._buttons):

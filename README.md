@@ -11,9 +11,12 @@ increasingly hard to run on modern systems. This project rebuilds it in **Python
 > format is the direct descendant of this device's protocol, and this project reuses its
 > codec architecture, MIDI transport, and UI widget library.
 
+**Connecting:** the pedal needs a MIDI interface with standard 5-pin cables. The interface itself can
+plug into your computer by USB. For pedals with their own USB port, use the companion project above.
+
 ## ⚠️ Status: no physical hardware available
 
-**Latest release: [v0.1.1](https://github.com/sungle-spec/famc-liquid-foot-legacy-editor/releases/tag/v0.1.1)**
+**Latest release: [v0.1.2](https://github.com/sungle-spec/famc-liquid-foot-legacy-editor/releases/tag/v0.1.2)**
 — packaged bundles for macOS, Windows, and Linux; see [Download](#download) and
 [CHANGELOG.md](CHANGELOG.md).
 
@@ -26,8 +29,8 @@ against a physical Liquid Foot Pro or Junior**. Best-endeavours only:
 - The **IA-Switch, Config, and SysexMsg** codecs match the original editor field for field, checked
   by running its own code ([docs/RE_NOTES.md](docs/RE_NOTES.md)), but are **not yet verified against
   real hardware**.
-- The **device-comms protocol** (requests, connection test, timing) is transcribed from the decompiled
-  Java editor and is also **not yet verified against real hardware**. See
+- The **device-comms protocol** sends exactly the messages the original editor sends, checked by running
+  both against a simulated pedal, but is also **not yet verified against real hardware**. See
   [docs/LEGACY_PROTOCOL.md](docs/LEGACY_PROTOCOL.md).
 - Device writes are **fire-and-forget** (the original protocol has no acknowledgement). The
   editor never claims a write succeeded — use the **Read Back & Compare** action to confirm.

@@ -4,6 +4,27 @@ Notable changes to this project, loosely following [Keep a Changelog](https://ke
 See [GitHub Releases](https://github.com/sungle-spec/famc-liquid-foot-legacy-editor/releases)
 for downloadable bundles.
 
+## [0.1.2] — 2026-12-24
+
+The original editor's MIDI code was run against a simulated pedal next to this one
+([docs/RE_NOTES.md](docs/RE_NOTES.md)). Every message sent now matches. Still not tested on a real unit.
+
+### Fixed
+
+- If the pedal stopped answering during a full read, the open file was replaced by whatever had
+  arrived, with no error. The read now fails and leaves the file alone; if only a few records are
+  lost, it names them and asks.
+- After a full read, Save no longer overwrites the file that was open before it.
+- Damaged replies are read again, and a reply holding the wrong record is refused. Neither was
+  checked before.
+- Cancel now stops a transfer, and the progress window shows real progress.
+- Requests echoed back by MIDI Thru or a looping interface no longer break reading.
+
+### Added
+
+- Names for IA switches, as in the original editor. They're kept on this computer, because the pedal
+  can't store them, and shown wherever a switch number appears.
+
 ## [0.1.1] — 2026-12-24
 
 The original editor's own code was run side by side with this one to check every field

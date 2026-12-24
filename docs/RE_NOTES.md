@@ -38,6 +38,23 @@ repeats the comparison in CI without the JAR.
 What this does and doesn't show: our model agrees with FAMC's *editor*. It says nothing about how
 the *firmware* behaves, and nothing here has been run against a real unit.
 
+## The simulated pedal
+
+`scripts/oracle/compare_midi.py` runs the original's `MidiFootController`, unmodified, and our protocol
+layer against the same simulated pedal (`tests/simulated_pedal.py`):
+
+```bash
+python scripts/oracle/compare_midi.py --jar Liquid-Foot.jar --java-home "$JAVA_HOME"
+```
+
+The original gets a stand-in for Java's MIDI layer (`scripts/oracle/patch/`), so it can't reach a real
+port. Ours goes through real operating-system virtual ports. **75 comparisons, 0 differences**:
+connecting, reading and writing records of all six types, and selecting presets.
+
+The pedal is built from what the original editor expects. It shows that both editors talk alike and
+that ours copes with trouble, not how real firmware responds. `tests/test_simulated_pedal.py` runs our
+half in CI.
+
 ## What it found in v0.1.0
 
 | Problem | Effect |
@@ -49,6 +66,7 @@ the *firmware* behaves, and nothing here has been run against a real unit.
 | Pedal types 3-5 were refused | One Shot, Broadcast and IA Trigger are valid |
 | PC # ignored the target device | AXE-FX (0-383) and ECLIPSE (0-999) use both data bytes; the display-offset checkbox shifts the shown number |
 | SYSEX BLK's message number was off by one | Shown 1-140, stored 0-139 |
+| Selecting a preset sent garbage (v0.1.1 too, but no screen used it) | Program Change was wrapped as sysex |
 | Module detection was reported as impossible | It comes from bytes 6-8 of the connection-test reply, not from Config |
 
 ## Open

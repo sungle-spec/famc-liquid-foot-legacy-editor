@@ -24,7 +24,8 @@ READY...") before a computer editor sends data, for timing tolerance. The app re
 this once per session before the first send.
 
 **Writes are fire-and-forget** — the legacy protocol has no acknowledgement, so the editor
-can never promise a write landed. After sending, use **From Device** on the same record (or
+can never promise a write landed. Reading is safer: damaged or wrong replies are asked for again, and
+if the pedal stops answering partway through a full read, your open file is left as it was. After sending, use **From Device** on the same record (or
 a **Pull Full Dump**) to read it back and confirm.
 
 ## Partial dumps require firmware ≥ 1.30
@@ -79,8 +80,10 @@ within the song can override it.
 **Set Lists** — 20 song slots (**Song 1–Song 20**) as "N - song name" dropdowns, two columns
 of ten.
 
-**IA Switches** — IA switches have no name on the wire, so the header shows a computed
-**"Switch Not Linked"** / **"Clone of IA Switch N"** status instead. One MIDI message table
+**IA Switches** — type a name for the switch in the header. The pedal can't store switch names, so
+they're kept on this computer and shared by every file you open; **File → Export Mappings** includes
+them if you want a copy. Names also appear as tooltips on the Presets tab's IA buttons and in the
+MENU Hold lists on Global. One MIDI message table
 is shared between the ON and OFF banks — click the banner above it
 ("MIDI ON MESSAGES (PRESS for MIDI OFF Messages)") to flip which bank you're editing. The
 **Switch Group Indicator Dash** at the bottom highlights every switch (S1–S64) sharing the

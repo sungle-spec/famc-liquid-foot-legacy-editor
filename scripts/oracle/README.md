@@ -11,4 +11,7 @@ Add `--dump file.syx` to include a real backup. After adding a field to `tests/o
 `--write tests/fixtures/oracle_vectors.json` to refresh the saved answers used by
 `tests/test_oracle.py`. Only synthetic records are saved, never data from `--dump`.
 
+`compare_midi.py` takes the same `--jar` and `--java-home` and compares MIDI traffic against a simulated
+pedal. It needs macOS, or Linux with ALSA, for virtual MIDI ports.
+
 Background and findings: [docs/RE_NOTES.md](../../docs/RE_NOTES.md).
