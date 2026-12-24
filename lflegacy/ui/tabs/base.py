@@ -29,6 +29,18 @@ class RecordTab(QWidget):
         self._on_count_changed(len(self._frames))
         self._load_index(0)
 
+    def reload(self) -> None:
+        """Re-read from the dump, staying on the same record."""
+        if self._dump is None:
+            return
+        rec_num = self.current_frame().rec_num if self._frames else 0
+        self._frames = sorted(self._dump.by_type(self.RECORD_TYPE), key=lambda f: f.rec_num)
+        self._index = next((i for i, f in enumerate(self._frames) if f.rec_num == rec_num), 0)
+        index = self._index
+        self._on_count_changed(len(self._frames))
+        self._index = index
+        self._load_index(index)
+
     def _on_count_changed(self, n: int) -> None:
         raise NotImplementedError
 

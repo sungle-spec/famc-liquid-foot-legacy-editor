@@ -100,7 +100,17 @@ class Config(Record):
     # --- MIDI ------------------------------------------------------------------------------
 
     midi_receive_channel = _byte_prop(MIDI_RECEIVE_CHAN_OFF)
-    midi_thru = _bool_prop(MIDI_THRU_OFF)
+
+    @property
+    def midi_thru(self) -> bool:
+        """Stored INVERTED: 0 = thru allowed, 1 = blocked. Config.java GetMidiThru/setMidiThru
+        (~L111-117); confirmed by running the original class (scripts/oracle)."""
+        return self.values[MIDI_THRU_OFF] != 1
+
+    @midi_thru.setter
+    def midi_thru(self, v: bool) -> None:
+        self.values[MIDI_THRU_OFF] = 0 if v else 1
+
     tap_tempo_cc = _byte_prop(TAP_TEMPO_CC_OFF)
 
     def midi_device_name(self, channel: int) -> str:
@@ -178,7 +188,9 @@ class Config(Record):
     lcd_contrast = _byte_prop(LCD_CONTRAST_OFF)
     button_mode = _byte_prop(BUTTON_MODE_OFF)  # JR-only 0-3 button-layout mode
     global_ia_mode = _bool_prop(GLOBAL_IA_MODE_OFF)
-    show_off_as_red = _bool_prop(SHOW_OFF_RED_OFF)
+    # Original UI: "Shut RED LEDS OFF". The Java accessor is misleadingly named
+    # GetGlobalShowOFF_RED; True means red LEDs are NOT lit.
+    shut_red_leds = _bool_prop(SHOW_OFF_RED_OFF)
     block_off_ia_switches = _bool_prop(BLOCK_OFF_IA_SWITCHES_OFF)
     tuner_data_source = _byte_prop(TUNER_DATA_SOURCE_OFF)
     menu_hold_ia_switch_1 = _byte_prop(MENU_HOLD_IA1_OFF)
@@ -187,7 +199,14 @@ class Config(Record):
     sync_mode = _byte_prop(SYNC_MODE_OFF)
     sync_id = _byte_prop(SYNC_ID_OFF)
     song_mode_arm = _bool_prop(SONG_MODE_ARM_OFF)
-    force_ia_resend = _bool_prop(FORCE_IA_RESEND_OFF)
+
+    @property
+    def force_ia_resend(self) -> bool:
+        return self.values[FORCE_IA_RESEND_OFF] == 1  # exactly 1, per Config.java ~L131
+
+    @force_ia_resend.setter
+    def force_ia_resend(self, v: bool) -> None:
+        self.values[FORCE_IA_RESEND_OFF] = 1 if v else 0
 
     @property
     def preset_select(self) -> int:
@@ -221,7 +240,10 @@ class Config(Record):
 
     def set_expression_cmd(self, pedal: int, cmd: int) -> None:
         chan = self.values[EXPRESSION_OFF + pedal * 2] & 0xF
-        self.values[EXPRESSION_OFF + pedal * 2] = (((cmd + 7) & 0xF) << 4) | chan
+        if cmd == 0:  # Config.java SetToSysex (~L859-863) emits a whole zero byte for "none"
+            self.values[EXPRESSION_OFF + pedal * 2] = 0
+        else:
+            self.values[EXPRESSION_OFF + pedal * 2] = (((cmd + 7) & 0xF) << 4) | chan
 
     def expression_chan(self, pedal: int) -> int:
         return self.values[EXPRESSION_OFF + pedal * 2] & 0xF
@@ -240,7 +262,10 @@ class Config(Record):
         return self.values[EXP_TYPE_OFF + pedal]
 
     def set_exp_type(self, pedal: int, v: int) -> None:
-        if 0 <= v <= 2:
+        """All six constants.EXPRESSION_MODES are valid on all four pedals. (Config.java's own
+        range check tests the pedal number instead of the value, which silently blocks pedal 4;
+        we don't copy that -- see docs/JAR_DIVERGENCES.md.)"""
+        if 0 <= v <= 5:
             self.values[EXP_TYPE_OFF + pedal] = v
 
     # --- IA initial states snapshot (8 bytes = 64 bits, same shape as Preset buttons) ----

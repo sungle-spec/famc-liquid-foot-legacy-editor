@@ -13,7 +13,7 @@ increasingly hard to run on modern systems. This project rebuilds it in **Python
 
 ## ⚠️ Status: no physical hardware available
 
-**Latest release: [v0.1.0](https://github.com/sungle-spec/famc-liquid-foot-legacy-editor/releases/tag/v0.1.0)**
+**Latest release: [v0.1.1](https://github.com/sungle-spec/famc-liquid-foot-legacy-editor/releases/tag/v0.1.1)**
 — packaged bundles for macOS, Windows, and Linux; see [Download](#download) and
 [CHANGELOG.md](CHANGELOG.md).
 
@@ -23,9 +23,12 @@ against a physical Liquid Foot Pro or Junior**. Best-endeavours only:
 
 - The **Preset, Song, and Setlist** codecs are verified **byte-exact** against a real 2009
   device backup (372 records) — high confidence.
-- The **IA-Switch, Config, and SysexMsg** codecs, and the entire **device-comms protocol**
-  (requests, connection test, timing), are transcribed from the decompiled Java editor and
-  are **not yet verified against real hardware**. See [docs/LEGACY_PROTOCOL.md](docs/LEGACY_PROTOCOL.md).
+- The **IA-Switch, Config, and SysexMsg** codecs match the original editor field for field, checked
+  by running its own code ([docs/RE_NOTES.md](docs/RE_NOTES.md)), but are **not yet verified against
+  real hardware**.
+- The **device-comms protocol** (requests, connection test, timing) is transcribed from the decompiled
+  Java editor and is also **not yet verified against real hardware**. See
+  [docs/LEGACY_PROTOCOL.md](docs/LEGACY_PROTOCOL.md).
 - Device writes are **fire-and-forget** (the original protocol has no acknowledgement). The
   editor never claims a write succeeded — use the **Read Back & Compare** action to confirm.
 - **Firmware flashing** (File → Send Firmware...) is implemented but has a meaningfully
@@ -56,10 +59,9 @@ the original PC/MAC editor's screens (matched against recordings of it in use), 
 - **Sysex Msgs** (140): a single-table user-programmable sysex message library.
 - **Global**: MIDI channel/device names, sysex ID, tuner/tap-tempo, expression-pedal config,
   display, and more.
-- **Liquid-Foot Modules**: read-only hardware/firmware detection (module-detection bits are
-  unverified and shown disabled — see [docs/JAR_DIVERGENCES.md](docs/JAR_DIVERGENCES.md)).
-- **Preset Sorter**: drag-and-drop preset reordering with automatic Song-reference rewriting
-  (this editor's own addition, not in the original).
+- **Liquid-Foot Modules**: read-only, showing what the connected unit reports about itself.
+- **Preset Sorter**: drag-and-drop preset reordering that, unlike the original's, also updates the
+  Songs that use those presets.
 
 ## Download
 
@@ -86,6 +88,7 @@ See [docs/BUILD.md](docs/BUILD.md) to build a standalone bundle yourself.
   from the decompiled Java editor, verified against a real dump where possible).
 - [docs/JAR_DIVERGENCES.md](docs/JAR_DIVERGENCES.md) — every place this editor deliberately
   differs from the original Java editor's (buggy) behaviour, and why.
+- [docs/RE_NOTES.md](docs/RE_NOTES.md) — how the original editor was analysed, and what that found.
 - [docs/BUILD.md](docs/BUILD.md) — building standalone packages.
 - [docs/FIRMWARE_LOADER.md](docs/FIRMWARE_LOADER.md) — the integrated firmware loader and why
   its safety guarantees are weaker than the companion LF+ tool's. Read before use.

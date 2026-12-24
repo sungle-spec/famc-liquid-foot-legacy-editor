@@ -44,16 +44,36 @@ logical values. Rather than "fixing" the layout, every model encoder in this edi
 fields in the *exact* order and offsets the JAR uses, pinned by golden byte-string tests, so
 existing device firmware — which has only ever seen the JAR's byte layout — keeps working.
 
-## Module-detection bits (Liquid-Foot Modules tab) are not wired
+## Original bugs we don't reproduce
 
-The original editor's "Add-on Modules Detected" / "Internal Function Detection" checklists
-(`isBaseModule()`, `isLiteExtensionCode()`, the individual add-on flags, ...) read from JAR
-fields (`G_BaseModule`, etc.) that are populated from raw byte offsets in `Config.SetFromSysex`
-distinct from the nibble-decoded `G_Attachments[4]` block we mapped to `values[165:169]`
-(`ATTACHMENTS_OFF`). We could not confirm which bit of which field corresponds to which
-checkbox without a real device or dump containing populated attachment data (the reference
-corpus predates any Config record at all). Rather than guess and risk showing fabricated
-hardware-detection results, `lflegacy/ui/tabs/modules_tab.py` renders the original's exact
-checklist layout but leaves every checkbox disabled and unchecked; only "Firmware Detected"
-(`fw_ver_major`/`fw_ver_minor`, independently confirmed) is populated. If you have a real dump
-with a non-empty Config record's attachments bytes, it would let us map these properly.
+Found by running the original classes ([RE_NOTES.md](RE_NOTES.md)). In each case ours writes what the
+original evidently intended:
+
+- **`Config.SetExpType`** range-checks the pedal number instead of the value, so pedal 4's type can
+  never be changed. Ours sets all four.
+- **`Config.SetDeviceTypes`** corrupts odd positions. The original's own screens never call it.
+- **`Song.setPresetTempoOverride`** builds the new byte from the wrong field (`config[1]` instead of
+  `config2[0]`), copying unrelated flags into it. Ours changes only the one bit.
+- **`ClearIASwitch`** leaves the OFF messages in place. Our blank record clears both banks.
+
+## Values are repaired on edit, not on load
+
+The original silently rewrites out-of-range bytes as it loads a record: a preset tempo under 31
+becomes 100, unused MIDI cells become `70 00 00`. We show the same value but leave the stored bytes
+alone until you edit the field, so opening and saving a file never changes it.
+
+## Config's two stray bytes
+
+The original's Config buffer is two bytes too long, so files it saved have `00 00` after that
+record's `F7`. We accept them and leave them out when saving.
+
+## Preset Sorter keeps songs pointing at the same preset
+
+The original's PRESET SORTER moves presets but not the Song slots that refer to them, so sorting
+silently changes what your songs play. Ours rewrites the slots. Its "Insert & Shift Down" and
+"Delete & Shift Up" buttons are left out, because each one drops or duplicates a preset.
+
+## No blank Global record
+
+The original can create Global settings from nothing. We don't, because that record carries
+expression-pedal calibration, and sending an invented one could wipe a real unit's calibration.

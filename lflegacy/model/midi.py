@@ -8,6 +8,8 @@ GetExpressionCmd/SetExpressionCmd, ~L272-296). See docs/LEGACY_PROTOCOL.md#midi-
 """
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 CMD_SPECIAL = 0
 CMD_NONE = 1
 CMD_NOTE_OFF = 2
@@ -133,6 +135,86 @@ class MidiCell:
 
     def clear(self) -> None:
         self.cmd_index = CMD_NONE
+
+
+# --- what the Data 1 / Data 2 columns mean ----------------------------------------------------
+#
+# The stored bytes are not always what the original shows. MidiCommandTable.java translates them
+# using the target channel's *device name* and its "preset display offset" checkbox (GLOBAL tab).
+
+# SPECIAL sub-command indices with their own Data 2 rules (setMidiData2, ~L350-400).
+SPECIAL_SYSEX_BLK = 6
+_SPECIAL_DATA2_RANGE = {7: (31, 250), 8: (1, 250), 9: (1, 128), 10: (1, 128)}
+
+
+@dataclass(frozen=True)
+class FieldSpec:
+    """How to present one data column: inclusive range, or unused for this command."""
+
+    used: bool
+    lo: int = 0
+    hi: int = 127
+
+
+UNUSED = FieldSpec(False)
+
+
+def wide_program_max(device_name: str) -> int | None:
+    """Highest program for devices the original addresses with a two-byte (Data 1:Data 2)
+    program number, else None. "AXE-FX" matches as a prefix, "ECLIPSE" exactly."""
+    if device_name.startswith("AXE-FX"):
+        return 383
+    if device_name.strip().upper() == "ECLIPSE":
+        return 999
+    return None
+
+
+def data1_spec(cell: "MidiCell", device_name: str = "", offset: bool = False) -> FieldSpec:
+    if cell.cmd_index in (CMD_NONE, CMD_SPECIAL):
+        return UNUSED
+    if cell.cmd_index == CMD_PC:
+        shift = int(offset)
+        return FieldSpec(True, shift, (wide_program_max(device_name) or 127) + shift)
+    return FieldSpec(True)
+
+
+def data2_spec(cell: "MidiCell") -> FieldSpec:
+    if cell.cmd_index in (CMD_NONE, CMD_PC):
+        return UNUSED
+    if cell.cmd_index == CMD_SPECIAL:
+        if cell.data1 == SPECIAL_SYSEX_BLK:
+            return FieldSpec(True, 1, 140)  # shown 1-based, stored 0-based
+        return FieldSpec(True, *_SPECIAL_DATA2_RANGE.get(cell.data1, (0, 127)))
+    return FieldSpec(True)
+
+
+def shown_data1(cell: "MidiCell", device_name: str = "", offset: bool = False) -> int:
+    if cell.cmd_index != CMD_PC:
+        return cell.data1
+    stored = cell.data1
+    if wide_program_max(device_name) is not None:
+        stored = (cell.data1 << 8) | cell.data2
+    return stored + int(offset)
+
+
+def store_data1(cell: "MidiCell", shown: int, device_name: str = "", offset: bool = False) -> None:
+    if cell.cmd_index != CMD_PC:
+        cell.data1 = shown
+        return
+    stored = max(0, shown - int(offset))
+    if wide_program_max(device_name) is not None:
+        cell.data1, cell.data2 = stored >> 8, stored & 0xFF
+    else:
+        cell.data1 = stored
+
+
+def shown_data2(cell: "MidiCell") -> int:
+    return cell.data2 + 1 if cell.cmd_index == CMD_SPECIAL and cell.data1 == SPECIAL_SYSEX_BLK else cell.data2
+
+
+def store_data2(cell: "MidiCell", shown: int) -> None:
+    is_block = cell.cmd_index == CMD_SPECIAL and cell.data1 == SPECIAL_SYSEX_BLK
+    cell.data2 = max(0, shown - 1) if is_block else shown
 
 
 def midi_cells(values: list[int], base_offset: int, count: int) -> list[MidiCell]:

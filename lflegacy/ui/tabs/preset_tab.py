@@ -17,9 +17,10 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...model.constants import EXPRESSION_CMD_NAMES, GUITAR_TUNING_NAMES, PRESET_TYPE_NAMES
-from ...model.preset import BUTTON_GREEN, BUTTON_OFF, BUTTON_RED, EXP_PEDAL_COUNT, Preset
+from ...model.constants import GUITAR_TUNING_NAMES, PRESET_TYPE_NAMES
+from ...model.preset import BUTTON_GREEN, BUTTON_OFF, BUTTON_RED, Preset
 from ..components import RecordHeader, section
+from ..expression_panel import ExpressionPanel
 from ..midi_grid import MidiGrid
 from .base import RecordTab
 
@@ -31,7 +32,7 @@ _HELP_TEXT = (
     "<b>SPECIAL commands</b> (Midi Channel column selects which):<br>"
     "&nbsp;&nbsp;TUNER / STEP: no Data 2 value needed, leave at 0<br>"
     "&nbsp;&nbsp;IA Page Set (2nd): Data 2 = 0 (S1-S16) or 1 (S17-S32)<br>"
-    "&nbsp;&nbsp;IA Link: Data 2 = 1-64 for On-message trigger, or 65-93 for IA Switch 1-64 Off messages<br>"
+    "&nbsp;&nbsp;IA Link: Data 2 = 1-64 for On-message trigger, or 65-96 for the Off messages of IA Switch 1-32 (switch number + 64)<br>"
     "&nbsp;&nbsp;IA GRP: Data 2 = leave blank for now<br>"
     "&nbsp;&nbsp;Blast chan 1-16: Data 2 = CC# to send to all MIDI channels with a value of 127<br>"
     "&nbsp;&nbsp;SYSEX BLK: Data 2 = Sysex Table message #<br>"
@@ -80,67 +81,6 @@ class IAStateGrid(QGroupBox):
         self.changed.emit()
 
 
-class ExpressionPanel(QGroupBox):
-    """4 expression-pedal override rows: command, channel, CC, min, max -- matching the
-    original's "EXPRESSION PEDAL OVER-RIDE" table."""
-
-    changed = Signal()
-
-    def __init__(self):
-        super().__init__("Expression Pedal Over-Ride")
-        self.setObjectName("section")
-        grid = QGridLayout(self)
-        for col, h in enumerate(("Pedal", "Command", "Midi Chan", "CC #", "Min", "Max")):
-            grid.addWidget(QLabel(h), 0, col)
-        self._rows: list[dict] = []
-        for p in range(EXP_PEDAL_COUNT):
-            grid.addWidget(QLabel(f"EXP {p + 1}"), p + 1, 0)
-            cmd = QComboBox()
-            cmd.addItems(EXPRESSION_CMD_NAMES)
-            chan = QSpinBox()
-            chan.setRange(0, 16)
-            cc = QSpinBox()
-            cc.setRange(0, 127)
-            mn = QSpinBox()
-            mn.setRange(0, 127)
-            mx = QSpinBox()
-            mx.setRange(0, 127)
-            for col, w in enumerate((cmd, chan, cc, mn, mx), start=1):
-                grid.addWidget(w, p + 1, col)
-            self._rows.append({"cmd": cmd, "chan": chan, "cc": cc, "min": mn, "max": mx})
-            cmd.currentIndexChanged.connect(lambda v, i=p: self._set(i, "cmd", v))
-            chan.valueChanged.connect(lambda v, i=p: self._set(i, "chan", v))
-            cc.valueChanged.connect(lambda v, i=p: self._set(i, "cc", v))
-            mn.valueChanged.connect(lambda v, i=p: self._set(i, "min", v))
-            mx.valueChanged.connect(lambda v, i=p: self._set(i, "max", v))
-        self._preset: Preset | None = None
-
-    def bind(self, preset: Preset) -> None:
-        self._preset = None  # suppress _set() side effects from setValue() below
-        for p, row in enumerate(self._rows):
-            row["cmd"].setCurrentIndex(preset.expression_cmd(p))
-            row["chan"].setValue(preset.expression_chan(p))
-            row["cc"].setValue(preset.expression_cc(p))
-            row["min"].setValue(preset.expression_min(p))
-            row["max"].setValue(preset.expression_max(p))
-        self._preset = preset
-
-    def _set(self, pedal: int, field: str, v: int) -> None:
-        if self._preset is None:
-            return
-        if field == "cmd":
-            self._preset.set_expression_cmd(pedal, v)
-        elif field == "chan":
-            self._preset.set_expression_chan(pedal, v)
-        elif field == "cc":
-            self._preset.set_expression_cc(pedal, v)
-        elif field == "min":
-            self._preset.set_expression_min(pedal, v)
-        elif field == "max":
-            self._preset.set_expression_max(pedal, v)
-        self.changed.emit()
-
-
 class PresetsTab(RecordTab):
     RECORD_TYPE = 1
 
@@ -150,6 +90,10 @@ class PresetsTab(RecordTab):
 
         self.preset_type = QComboBox()
         self.preset_type.addItems(PRESET_TYPE_NAMES)
+        self.preset_type.setToolTip(
+            "Presets can behave normally, or act like IA Switches (not change the initial state "
+            "of other IA switches when activated)"
+        )
         self.preset_type.currentIndexChanged.connect(self._on_ia_type)
 
         self.header = RecordHeader("Preset", has_name=True, corner=self.preset_type)
@@ -161,7 +105,7 @@ class PresetsTab(RecordTab):
         self.midi.edited.connect(self.dirty)
         midi_row = QHBoxLayout()
         midi_row.addStretch(1)
-        help_btn = QPushButton("HELP w/ Data 1 & 2")
+        help_btn = QPushButton("HELP w/ Data 1 && 2")
         help_btn.clicked.connect(self._show_help)
         midi_row.addWidget(help_btn)
         midi_box = QVBoxLayout()
@@ -171,16 +115,16 @@ class PresetsTab(RecordTab):
         midi_wrap.setLayout(midi_box)
         lay.addWidget(section("MIDI Messages (16)", midi_wrap))
 
-        self.expression = ExpressionPanel()
+        self.expression = ExpressionPanel("Expression Pedal Over-Ride", limits=True)
         self.expression.changed.connect(self.dirty)
         lay.addWidget(self.expression)
 
         opts = QGroupBox("Options")
         opts.setObjectName("section")
         og = QGridLayout(opts)
-        og.addWidget(QLabel("Tempo (30-250)"), 0, 0)
+        og.addWidget(QLabel("Tempo"), 0, 0)
         self.tempo = QSpinBox()
-        self.tempo.setRange(0, 250)
+        self.tempo.setRange(31, 250)
         self.tempo.valueChanged.connect(self._on_tempo)
         og.addWidget(self.tempo, 0, 1)
         og.addWidget(QLabel("Guitar Tuning"), 0, 2)
@@ -190,10 +134,13 @@ class PresetsTab(RecordTab):
         )
         self.tuning.currentIndexChanged.connect(self._on_tuning)
         og.addWidget(self.tuning, 0, 3)
-        self.switch_on_select = QCheckBox("Switch Preset on Select")
+        self.switch_on_select = QCheckBox("IA Re-Process on Preset Load")
+        self.switch_on_select.setToolTip(
+            "For this preset, re-process and trigger all IA Switches based on their initial states?"
+        )
         self.switch_on_select.toggled.connect(self._on_switch_on_select)
         og.addWidget(self.switch_on_select, 1, 0, 1, 2)
-        self.global_override = QCheckBox("Block Global IA")
+        self.global_override = QCheckBox("Block GLOBAL IA")
         self.global_override.toggled.connect(self._on_global_override)
         og.addWidget(self.global_override, 1, 2, 1, 2)
         lay.addWidget(opts)

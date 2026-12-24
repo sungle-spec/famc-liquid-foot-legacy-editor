@@ -49,7 +49,9 @@ class SysexMsg(Record):
 
     @property
     def link(self) -> int:
-        """Chains to another SysexMsg record (0 = no link, 1-140 = 1-based message index)."""
+        """Chains to another SysexMsg record (0 = no link, 1-140 = 1-based message index).
+        The original reads this slot and then overwrites it with the duplicate slot; the two only
+        differ in data neither editor would write -- see docs/JAR_DIVERGENCES.md."""
         return self.values[LINK_OFF]
 
     @link.setter

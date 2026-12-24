@@ -5,27 +5,32 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QComboBox, QHeaderView, QSpinBox, QTableWidget, QTableWidgetItem
 
-from ..model.midi import CMD_NAMES, CMD_NONE, CMD_PC, CMD_SPECIAL, SPECIAL_COMMANDS, MidiCell
+from ..model import midi as M
+from ..model.midi import CMD_NAMES, CMD_NONE, CMD_SPECIAL, SPECIAL_COMMANDS, MidiCell
 
 COLUMNS = ("MSG #", "Command", "Midi Channel", "Data 1", "Data 2")
 _CMD_ITEMS = [CMD_NAMES[i] for i in sorted(CMD_NAMES)]
-_DEFAULT_CHANNEL_NAMES = [f"Midi {n}" for n in range(1, 17)]
+
+
+def channel_labels(names: list[str]) -> list[str]:
+    """16 dropdown labels: the GLOBAL tab's device name, or "Midi N" where blank."""
+    return [
+        (names[i].strip() if i < len(names) and names[i].strip() else f"Midi {i + 1}")
+        for i in range(16)
+    ]
 
 
 class MidiGrid(QTableWidget):
     """`bind(cells)` populates the grid; edits write straight into each MidiCell's parent
     `values` list, so the owning Frame stays lossless.
 
-    The "Midi Channel" column mirrors the original editor: it normally lists device names
-    (from the GLOBAL tab's MIDI Device Names, pushed in via `set_device_names()`), but when a
-    row's Command is SPECIAL, that same column swaps to the 16 special sub-commands (TUNER,
-    STEP, ...) instead. The original wires one combobox editor to the channel column and
-    reloads its item list per row (MidiCommandTable.java setCurrentRow, ~L515-525); its value
-    target also switches -- `setMidiChannel(n, String)` (~L304-312) writes the chosen index
-    into `data[n][2]` (Data1) when Command==SPECIAL, not `data[n][1]` (the real MIDI channel).
-    So the special-command selection here is backed by `MidiCell.data1`, and the Data1 spin
-    box is disabled while SPECIAL is selected (matching `SpinEditor1.blockEdit = true` in the
-    same source)."""
+    When a row's Command is SPECIAL the "Midi Channel" column lists the 16 special sub-commands
+    instead, and the choice is stored in Data 1, not the channel (MidiCommandTable.java
+    setMidiChannel, ~L304-320).
+
+    What the data columns show depends on the target channel, exactly as in the original:
+    PC # is one wide number (0-383 / 0-999) for channels named AXE-FX / ECLIPSE, and is shifted
+    by one where GLOBAL's "preset display offset" is ticked. See model.midi.data1_spec & co."""
 
     edited = Signal()
 
@@ -37,16 +42,14 @@ class MidiGrid(QTableWidget):
         self.setColumnWidth(0, 52)
         self.setMinimumHeight(260)
         self._cells: list[MidiCell] = []
-        self._device_names: list[str] = list(_DEFAULT_CHANNEL_NAMES)
+        self._device_names: list[str] = channel_labels([])
+        self._offsets: list[bool] = [False] * 16
 
-    def set_device_names(self, names: list[str]) -> None:
-        """`names`: up to 16 device names for MIDI channels 1-16, in order (as configured on
-        the GLOBAL tab). Blank entries fall back to "Midi N"."""
-        names = list(names)[:16]
-        self._device_names = [
-            (names[i].strip() if i < len(names) and names[i].strip() else f"Midi {i + 1}")
-            for i in range(16)
-        ]
+    def set_device_names(self, names: list[str], offsets: list[bool] | None = None) -> None:
+        """`names`: device names for MIDI channels 1-16 (blank -> "Midi N"). `offsets`: the
+        per-channel "preset display offset" flags."""
+        self._device_names = channel_labels(names)
+        self._offsets = list(offsets) if offsets is not None else [False] * 16
         for row, cell in enumerate(self._cells):
             self._build_row(row, cell)
 
@@ -64,40 +67,69 @@ class MidiGrid(QTableWidget):
         cmd_box = QComboBox()
         cmd_box.addItems(_CMD_ITEMS)
         cmd_box.setCurrentIndex(cell.cmd_index)
-        cmd_box.currentIndexChanged.connect(lambda idx, c=cell: self._set_cmd(c, idx))
+        cmd_box.currentIndexChanged.connect(lambda idx, r=row: self._set_cmd(r, idx))
         self.setCellWidget(row, 1, cmd_box)
 
-        special = cell.cmd_index == CMD_SPECIAL
         chan_box = QComboBox()
-        chan_box.addItems(SPECIAL_COMMANDS if special else self._device_names)
-        current = cell.data1 if special else cell.channel
-        chan_box.setCurrentIndex(min(current, chan_box.count() - 1))
+        if cell.cmd_index == CMD_SPECIAL:
+            chan_box.addItems(SPECIAL_COMMANDS)
+            chan_box.setCurrentIndex(cell.data1 if cell.data1 < len(SPECIAL_COMMANDS) else -1)
+        elif cell.cmd_index != CMD_NONE:
+            chan_box.addItems(self._device_names)
+            chan_box.setCurrentIndex(cell.channel)
         chan_box.setEnabled(cell.cmd_index != CMD_NONE)
-        chan_attr = "data1" if special else "channel"
-        chan_box.currentIndexChanged.connect(lambda idx, c=cell, a=chan_attr: self._set_field(c, a, idx))
+        chan_box.currentIndexChanged.connect(lambda idx, r=row: self._set_channel(r, idx))
         self.setCellWidget(row, 2, chan_box)
 
-        d1_box = QSpinBox()
-        d1_box.setRange(0, 255)
-        d1_box.setValue(cell.data1)
-        d1_box.setEnabled(cell.cmd_index not in (CMD_NONE, CMD_SPECIAL))
-        d1_box.valueChanged.connect(lambda v, c=cell: self._set_field(c, "data1", v))
-        self.setCellWidget(row, 3, d1_box)
+        name, offset = self._target(cell)
+        self._data_box(row, 3, M.data1_spec(cell, name, offset), M.shown_data1(cell, name, offset),
+                       lambda v, c=cell: M.store_data1(c, v, *self._target(c)))
+        self._data_box(row, 4, M.data2_spec(cell), M.shown_data2(cell),
+                       lambda v, c=cell: M.store_data2(c, v))
 
-        d2_box = QSpinBox()
-        d2_box.setRange(0, 255)
-        d2_box.setValue(cell.data2)
-        d2_box.setEnabled(cell.cmd_index not in (CMD_NONE, CMD_PC))
-        d2_box.valueChanged.connect(lambda v, c=cell: self._set_field(c, "data2", v))
-        self.setCellWidget(row, 4, d2_box)
+    def _target(self, cell: MidiCell) -> tuple[str, bool]:
+        return self._device_names[cell.channel], self._offsets[cell.channel]
 
-    def _set_cmd(self, cell: MidiCell, idx: int) -> None:
+    def _data_box(self, row: int, col: int, spec, shown: int, store) -> None:
+        box = QSpinBox()
+        if spec.used:
+            # Never narrow below what is stored: opening a record must not alter it.
+            box.setRange(min(spec.lo, shown), max(spec.hi, shown))
+            box.setValue(shown)
+            box.setToolTip(f"{spec.lo}-{spec.hi}")
+        else:
+            box.setSpecialValueText(" ")  # blank, like the original's unused cells
+            box.setEnabled(False)
+        box.valueChanged.connect(lambda v: (store(v), self.edited.emit()))
+        self.setCellWidget(row, col, box)
+
+    def _set_cmd(self, row: int, idx: int) -> None:
+        cell = self._cells[row]
+        if idx < 0 or idx == cell.cmd_index:
+            return
         cell.cmd_index = idx
-        self.edited.emit()
-        # Selecting a new command changes what the channel/data columns mean -- rebuild.
-        row = self._cells.index(cell)
-        self._build_row(row, cell)
+        cell.data1 = cell.data2 = 0  # MidiCommandTable.java setMidiCommand (~L290-294)
+        self._clamp_data2(cell)
+        self._changed(row)
 
-    def _set_field(self, cell: MidiCell, attr: str, v: int) -> None:
-        setattr(cell, attr, v)
+    def _set_channel(self, row: int, idx: int) -> None:
+        cell = self._cells[row]
+        if idx < 0:
+            return
+        if cell.cmd_index == CMD_SPECIAL:
+            cell.data1 = idx
+            self._clamp_data2(cell)
+        else:
+            cell.channel = idx
+        self._changed(row)
+
+    @staticmethod
+    def _clamp_data2(cell: MidiCell) -> None:
+        spec = M.data2_spec(cell)
+        if spec.used:
+            M.store_data2(cell, max(spec.lo, min(spec.hi, M.shown_data2(cell))))
+
+    def _changed(self, row: int) -> None:
+        """Command/channel decide what the other columns mean, so rebuild the row."""
+        self._build_row(row, self._cells[row])
         self.edited.emit()

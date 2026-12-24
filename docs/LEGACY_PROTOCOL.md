@@ -156,8 +156,8 @@ Payload value order per type (values are logical bytes, pre-nibble-split):
   buttonDelay(1), printDec(1), midiDevices(119 = 17 × 7-char names), deviceTypes(8),
   presetSelect(1), verMajor(1), verMinor(1), attachments(4), expressionExtended(32),
   allowMidiCmds(1), currentPreset(2), currentSong(1), currentSetlist(1), currentPatch(1),
-  lastMode(1), midiChanPCOffsets(2), globalIAMode(1), showOffAsRed(1), tapTempoCC(1),
-  blockOffIASwitches(1), tunerDataSource(1), lcdContrast(1), buttonMode(1), midiThru(1),
+  lastMode(1), midiChanPCOffsets(2), globalIAMode(1), shutRedLeds(1), tapTempoCC(1),
+  blockOffIASwitches(1), tunerDataSource(1), lcdContrast(1), buttonMode(1), midiThru(1, inverted: 0 = allowed),
   menuHoldIASwitch1(1), menuHoldIASwitch2(1), iaSwitchMultiPress(1), syncMode(1), syncID(1),
   songModeArm(1), forceIAResend(1), globalIAStates(8), then 22 zero-padding values.
 

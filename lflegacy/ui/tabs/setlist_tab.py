@@ -4,10 +4,10 @@ from __future__ import annotations
 
 from PySide6.QtWidgets import QComboBox, QGridLayout, QGroupBox, QLabel, QVBoxLayout
 
-from ...model import wrap
 from ...model.setlist import SONG_SLOT_COUNT
 from ...model.song import SONG_COUNT
 from ..components import RecordHeader
+from ..slot_combo import record_labels, show_slot
 from .base import RecordTab
 
 
@@ -44,17 +44,6 @@ class SetlistsTab(RecordTab):
     def _on_count_changed(self, n: int) -> None:
         self.header.set_count(n)
 
-    def _song_choices(self) -> list[str]:
-        names_by_num: dict[int, str] = {}
-        if self._dump is not None:
-            for f in self._dump.by_type(2):
-                names_by_num[f.rec_num] = wrap(f).name.strip()
-        items = ["0 - (none)"]
-        for n in range(SONG_COUNT):
-            name = names_by_num.get(n, "").strip() or "(empty)"
-            items.append(f"{n + 1} - {name}")
-        return items
-
     def _load_index(self, idx: int) -> None:
         setlist = self.current_record()
         if setlist is None:
@@ -62,13 +51,9 @@ class SetlistsTab(RecordTab):
         self._loading = True
         self.header.set_index(idx)
         self.header.bind_name(lambda: setlist.name, self._set_name)
-        choices = self._song_choices()
+        labels = record_labels(self._dump, 2, SONG_COUNT)
         for i, box in enumerate(self.slot_boxes):
-            box.blockSignals(True)
-            box.clear()
-            box.addItems(choices)
-            box.setCurrentIndex(min(setlist.song_slot(i), len(choices) - 1))
-            box.blockSignals(False)
+            show_slot(box, labels, setlist.song_slot(i))
         self._loading = False
 
     def _set_name(self, text: str) -> None:

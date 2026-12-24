@@ -22,6 +22,8 @@ from PySide6.QtWidgets import (
 from ..codec.dump import Dump
 from ..comms.errors import CommsError
 from ..comms.transport import MidiTransport
+from ..model import wrap
+from ..model.blank import BLANKABLE_TYPES, add_missing, blank_values
 from .device_panel import DevicePanel
 from .device_session import DeviceSession
 from .firmware_dialog import FirmwareLoaderDialog
@@ -57,7 +59,7 @@ PER_RECORD_TABS = ("preset_tab", "song_tab", "setlist_tab", "iaswitch_tab", "sys
 # Tabs whose MidiGrid(s) should show GLOBAL's configured device names in the Midi Channel
 # column, keyed by tab attr -> list of MidiGrid attr names on that tab.
 MIDI_GRID_TABS = {
-    "preset_tab": ("midi",),
+    "preset_tab": ("midi", "expression"),
     "song_tab": ("midi",),
     "iaswitch_tab": ("midi",),
 }
@@ -74,6 +76,7 @@ class MainWindow(QMainWindow):
         self._session: DeviceSession | None = None
         self._runner: TransferRunner | None = None
         self._advisory_shown = False
+        self._clipboard: dict[int, list[int]] = {}  # record type -> copied values
         self._settings = QSettings("famc-liquid-foot-legacy-editor", "lflegacy")
 
         self.preset_tab = PresetsTab()
@@ -132,6 +135,15 @@ class MainWindow(QMainWindow):
         save_act = QAction("Save", self)
         save_act.triggered.connect(self.save_file)
         tb.addAction(save_act)
+        for text, tip, slot in (
+            ("New", "Clear the data on the current screen (Paste brings it back)", self.clear_record),
+            ("Copy", "Copy the current record", self.copy_record),
+            ("Paste", "Paste over the current record", self.paste_record),
+        ):
+            act = QAction(text, self)
+            act.setToolTip(tip)
+            act.triggered.connect(slot)
+            tb.addAction(act)
         tb.addSeparator()
 
         self.midi_chip = QLabel("NOT CONNECTED")
@@ -159,9 +171,13 @@ class MainWindow(QMainWindow):
 
     def _build_menu(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
+        file_menu.addAction("New Blank Rig", self.new_file)
         file_menu.addAction("Load...", self.open_file)
         file_menu.addAction("Save", self.save_file)
         file_menu.addAction("Save As...", self.save_file_as)
+        file_menu.addSeparator()
+        file_menu.addAction("Add Missing Records...", self.add_missing_records)
+        file_menu.addAction("Export Mappings...", self.export_mappings)
         file_menu.addSeparator()
         fw_act = QAction("Send Firmware...", self)
         fw_act.setToolTip(
@@ -173,6 +189,11 @@ class MainWindow(QMainWindow):
         file_menu.addSeparator()
         file_menu.addAction("Exit", self.close)
 
+        edit_menu = self.menuBar().addMenu("&Edit")
+        edit_menu.addAction("Clear Record", self.clear_record)
+        edit_menu.addAction("Copy Record", self.copy_record)
+        edit_menu.addAction("Paste Record", self.paste_record)
+
         from_menu = self.menuBar().addMenu("&From Liquid-Foot")
         from_menu.addAction("Full Dump", self.pull_full_dump)
         from_menu.addSeparator()
@@ -182,6 +203,8 @@ class MainWindow(QMainWindow):
                     f"Current {title} Record", lambda t=getattr(self, attr): self._on_transfer(t, "from")
                 )
 
+        from_menu.addAction("Global Settings", lambda: self._on_transfer(self.global_tab, "from"))
+
         to_menu = self.menuBar().addMenu("&To Liquid-Foot")
         to_menu.addAction("Full Dump", self.push_full_dump)
         to_menu.addSeparator()
@@ -190,6 +213,8 @@ class MainWindow(QMainWindow):
                 to_menu.addAction(
                     f"Current {title} Record", lambda t=getattr(self, attr): self._on_transfer(t, "to")
                 )
+
+        to_menu.addAction("Global Settings", self._send_global)
 
         configure_menu = self.menuBar().addMenu("&Configure")
         configure_menu.addAction("MIDI Ports...", lambda: self.device_panel.setFocus())
@@ -225,14 +250,57 @@ class MainWindow(QMainWindow):
 
     def refresh_screen(self) -> None:
         tab = self._current_tab()
-        if tab is not None and hasattr(tab, "_load_index"):
-            tab._load_index(getattr(tab, "_index", 0))
-        elif tab is not None and self._dump is not None and hasattr(tab, "set_dump"):
-            tab.set_dump(self._dump)
+        if hasattr(tab, "reload"):
+            tab.reload()
+
+    # --- record clipboard (the original's New / Copy / Paste) --------------------------------
+
+    def _selected_frame(self):
+        """The current screen's record, or None. Global is excluded: its record holds this
+        unit's pedal calibration, so it isn't something to blank or paste."""
+        tab = self._current_tab()
+        if self._dump is None or tab is self.global_tab or not hasattr(tab, "current_frame"):
+            return None
+        return tab.current_frame()
+
+    def copy_record(self) -> None:
+        frame = self._selected_frame()
+        if frame is not None:
+            self._clipboard[frame.type] = list(frame.values)
+            self.statusBar().showMessage(f"Copied record {frame.rec_num + 1}", 4000)
+
+    def paste_record(self) -> None:
+        frame = self._selected_frame()
+        if frame is None or frame.type not in self._clipboard:
+            self.statusBar().showMessage("Nothing to paste on this screen", 4000)
+            return
+        self._replace_values(frame, self._clipboard[frame.type])
+
+    def clear_record(self) -> None:
+        frame = self._selected_frame()
+        if frame is not None:
+            self.copy_record()  # as the original does, so Paste undoes it
+            self._replace_values(frame, blank_values(frame.type))
+
+    def _replace_values(self, frame, values: list[int]) -> None:
+        # An old 99-byte Song has fewer fields than a current one; keep the record's own shape.
+        frame.values[:] = (list(values) + frame.values[len(values):])[: len(frame.values)]
+        self._reload_tabs()
+        self._mark_dirty()
+
+    def _reload_tabs(self) -> None:
+        """Names appear on other tabs too (song slots, set lists, sorter), so refresh them all."""
+        for _title, attr in TAB_ORDER:
+            tab = getattr(self, attr)
+            if hasattr(tab, "reload"):
+                tab.reload()
+        self._push_device_names()
 
     # --- file I/O --------------------------------------------------------------------------
 
     def open_file(self) -> None:
+        if not self._confirm_discard():
+            return
         path, _ = QFileDialog.getOpenFileName(self, "Open .syx", "", "Sysex Files (*.syx);;All Files (*)")
         if not path:
             return
@@ -246,6 +314,72 @@ class MainWindow(QMainWindow):
         self._dirty = False
         self._update_title()
 
+    def _confirm_discard(self) -> bool:
+        if not self._dirty:
+            return True
+        return QMessageBox.question(
+            self, "Unsaved changes", "Discard the unsaved changes in the open file?",
+            QMessageBox.Discard | QMessageBox.Cancel, QMessageBox.Cancel,
+        ) == QMessageBox.Discard
+
+    def closeEvent(self, event) -> None:
+        if self.isVisible() and not self._confirm_discard():
+            event.ignore()
+            return
+        super().closeEvent(event)
+
+    def new_file(self) -> None:
+        if not self._confirm_discard():
+            return
+        dump = Dump(frames=[])
+        add_missing(dump, BLANKABLE_TYPES)
+        self.load_dump(dump)
+        self._path = None
+        self._dirty = False
+        self._update_title()
+
+    def add_missing_records(self) -> None:
+        """The original always holds all 64 IA switches and 140 sysex messages in memory; a file
+        saved without them would otherwise leave those tabs empty."""
+        if self._dump is None:
+            return
+        resp = QMessageBox.question(
+            self, "Add missing records",
+            "Add a blank record for every preset, song, set list, IA switch and sysex message "
+            "this file doesn't have?\n\nIf you later send this file to a Liquid-Foot as a Full "
+            "Dump, the blank records will overwrite what's on the unit. To keep the unit's own "
+            "IA switches, pull them with All From Device instead.",
+            QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel,
+        )
+        if resp != QMessageBox.Yes:
+            return
+        added = add_missing(self._dump, BLANKABLE_TYPES)
+        if added:
+            self._reload_tabs()
+            self._mark_dirty()
+        self.statusBar().showMessage(f"Added {added} blank records", 6000)
+
+    def export_mappings(self) -> None:
+        if self._dump is None:
+            return
+        path, _ = QFileDialog.getSaveFileName(self, "Export Mappings", "", "Text Files (*.txt)")
+        if not path:
+            return
+        try:
+            with open(path, "w", encoding="utf-8", newline="\r\n") as fh:
+                fh.write(self.mappings_text())
+        except OSError as e:
+            QMessageBox.critical(self, "Export failed", str(e))
+
+    def mappings_text(self) -> str:
+        """Numbered name lists, in the layout of the original's Export Mappings."""
+        blocks = []
+        for title, type_ in (("PRESETS", 1), ("SONGS", 2), ("SETLISTS", 5)):
+            frames = sorted(self._dump.by_type(type_), key=lambda f: f.rec_num)
+            rows = [f"{f.rec_num + 1}   {wrap(f).name}" for f in frames]
+            blocks.append("\n".join([title, "-" * len(title), *rows]) + "\n")
+        return "\n\n".join(blocks)
+
     def load_dump(self, dump: Dump) -> None:
         self._dump = dump
         for _title, attr in TAB_ORDER:
@@ -255,10 +389,12 @@ class MainWindow(QMainWindow):
 
     def _push_device_names(self) -> None:
         names = self.global_tab.device_names_list()
+        offsets = self.global_tab.preset_offsets()
         for tab_attr, grid_attrs in MIDI_GRID_TABS.items():
             tab = getattr(self, tab_attr)
             for grid_attr in grid_attrs:
-                getattr(tab, grid_attr).set_device_names(names)
+                getattr(tab, grid_attr).set_device_names(names, offsets)
+        self.global_tab.expression.set_device_names(names)
 
     def save_file(self) -> None:
         if self._dump is None:
@@ -361,6 +497,7 @@ class MainWindow(QMainWindow):
         model = "Junior" if info.is_jr else "Pro"
         self.device_panel.set_connected(f"{model} · fw {info.fw_major}.{info.fw_minor:02d}")
         self._set_midi_chip(True, "CONNECTED")
+        self.modules_tab.set_device_info(info)
 
     def _on_disconnect_requested(self) -> None:
         if self._session is not None:
@@ -368,6 +505,7 @@ class MainWindow(QMainWindow):
             self._session = None
         self.device_panel.set_disconnected()
         self._set_midi_chip(False, "NOT CONNECTED")
+        self.modules_tab.set_device_info(None)
 
     def _on_delay_changed(self, seconds: float) -> None:
         if self._session is not None:
@@ -392,16 +530,30 @@ class MainWindow(QMainWindow):
 
     def _transfer_one_from(self, tab) -> None:
         frame = tab.current_frame()
-        if frame is None:
-            return
+        rec_num = frame.rec_num if frame is not None else 0
         try:
-            new_frame = self._session.pull_record(tab.RECORD_TYPE, frame.rec_num)
+            new_frame = self._session.pull_record(tab.RECORD_TYPE, rec_num)
         except CommsError as e:
             QMessageBox.critical(self, "Read failed", str(e))
             return
-        self._dump.put(new_frame)
-        tab.set_dump(self._dump)
+        if self._dump is None:
+            self.load_dump(Dump(frames=[new_frame]))
+        else:
+            self._dump.put(new_frame)
+            self._reload_tabs()
         self._mark_dirty()
+
+    def _send_global(self) -> None:
+        if self._session is not None and self.global_tab.current_frame() is not None:
+            resp = QMessageBox.question(
+                self, "Send Global settings?",
+                "This replaces all of the unit's global settings, including expression-pedal "
+                "calibration. Only send settings that came from this same unit.",
+                QMessageBox.Yes | QMessageBox.Cancel, QMessageBox.Cancel,
+            )
+            if resp != QMessageBox.Yes:
+                return
+        self._on_transfer(self.global_tab, "to")
 
     def _transfer_one_to(self, tab) -> None:
         frame = tab.current_frame()
@@ -453,7 +605,7 @@ class MainWindow(QMainWindow):
             if pull:
                 for frame in result:
                     self._dump.put(frame)
-                tab.set_dump(self._dump)
+                self._reload_tabs()
             self._mark_dirty()
 
         self._run_background(fn, on_ok=on_ok, on_fail=lambda msg: QMessageBox.critical(self, "Transfer failed", msg))

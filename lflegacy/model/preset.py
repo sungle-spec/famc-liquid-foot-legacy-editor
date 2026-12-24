@@ -71,7 +71,8 @@ class Preset(Record):
         chan = self.values[EXPRESSION_OFF + pedal * 2] & 0xF
         nib = (cmd + 7) & 0xF
         self.values[EXPRESSION_OFF + pedal * 2] = (nib << 4) | chan
-        if nib == 7:  # cmd == 0 -> "none": also clear the CC value (Preset.java L291-294)
+        if nib == 7:  # cmd == 0 -> "none": also clears channel and CC (Preset.java L291-294)
+            self.values[EXPRESSION_OFF + pedal * 2] = 0x70
             self.values[EXPRESSION_OFF + pedal * 2 + 1] = 0
 
     def expression_chan(self, pedal: int) -> int:
@@ -79,6 +80,8 @@ class Preset(Record):
 
     def set_expression_chan(self, pedal: int, chan: int) -> None:
         nib = (self.values[EXPRESSION_OFF + pedal * 2] >> 4) & 0xF
+        if self.expression_cmd(pedal) == 0:
+            chan = 0  # Preset.java SetExpressionChan (~L265): an unused pedal has no channel
         self.values[EXPRESSION_OFF + pedal * 2] = (nib << 4) | (chan & 0xF)
 
     def expression_cc(self, pedal: int) -> int:
@@ -111,7 +114,9 @@ class Preset(Record):
 
     @property
     def tempo(self) -> int:
-        return self.values[CONFIG_OFF + 1]
+        """Below 31 means "unset"; the original shows that as 100 (Preset.java ~L488)."""
+        t = self.values[CONFIG_OFF + 1]
+        return t if t >= 31 else 100
 
     @tempo.setter
     def tempo(self, bpm: int) -> None:

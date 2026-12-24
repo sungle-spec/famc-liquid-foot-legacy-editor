@@ -85,9 +85,9 @@ def test_iaswitch_tab_loads_synthesized_record():
     tab = IASwitchTab()
     tab.set_dump(dump)
     assert tab.midi.rowCount() == 20
-    assert tab._bank == 0  # starts on OFF messages, matching the original
+    assert tab._bank == 1  # editor v1.10 opens on the ON messages
     tab._toggle_bank()
-    assert tab._bank == 1
+    assert tab._bank == 0
     assert tab.midi.rowCount() == 20
 
 

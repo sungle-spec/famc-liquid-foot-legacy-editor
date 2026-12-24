@@ -16,7 +16,8 @@ from PySide6.QtWidgets import (
 )
 
 from ...model import wrap
-from ...model.constants import EXPRESSION_CMD_NAMES, EXPRESSION_MODES, TUNER_SOURCES
+from ...model.constants import IA_HOLD_TYPES, JR_STARTUP_MODES, SYNC_MODES, TUNER_SOURCES
+from ..expression_panel import ExpressionPanel
 
 _RESERVED_PERSONALITIES = (
     ("LIQTRKS", "Liquid Tracks"),
@@ -39,6 +40,15 @@ class GlobalTab(QWidget):
         self._loading = False
         lay = QVBoxLayout(self)
 
+        self.missing_note = QLabel(
+            "This file has no Global settings. Connect and use From Liquid-Foot > Global Settings. "
+            "They can't be created blank, because they include your pedals' calibration."
+        )
+        self.missing_note.setObjectName("sectionNote")
+        self.missing_note.setWordWrap(True)
+        self.missing_note.hide()
+        lay.addWidget(self.missing_note)
+
         params = QGroupBox("Foot Controller Global Parameters")
         params.setObjectName("section")
         pg = QGridLayout(params)
@@ -53,27 +63,34 @@ class GlobalTab(QWidget):
         note.setObjectName("sectionNote")
         pg.addWidget(note, 0, 2, 1, 2)
 
-        pg.addWidget(QLabel("MIDI Receive Channel (0-15)"), 1, 0)
+        pg.addWidget(QLabel("MIDI Receive Channel"), 1, 0)
         self.midi_channel = QSpinBox()
-        self.midi_channel.setRange(0, 15)
-        self.midi_channel.valueChanged.connect(lambda v: self._set("midi_receive_channel", v))
+        self.midi_channel.setRange(1, 16)
+        self.midi_channel.valueChanged.connect(lambda v: self._set("midi_receive_channel", v - 1))
         pg.addWidget(self.midi_channel, 1, 1)
-        pg.addWidget(QLabel("MIDI Sysex Number (0-255, 127=default)"), 1, 2)
+        pg.addWidget(QLabel("MIDI Sysex ID (127=default)"), 1, 2)
         self.sysex_id = QSpinBox()
-        self.sysex_id.setRange(0, 255)
+        self.sysex_id.setRange(0, 127)
         self.sysex_id.valueChanged.connect(lambda v: self._set("sysex_id", v))
         pg.addWidget(self.sysex_id, 1, 3)
 
-        self.midi_receive_cmds = QCheckBox("MIDI Receive Cmds  ENABLE")
+        self.midi_receive_cmds = QCheckBox("Receive MIDI Cmds")
+        self.midi_receive_cmds.setToolTip(
+            "Allow incoming Program Change, Button Change and other sequencer commands to be "
+            "processed by Liquid Foot"
+        )
         self.midi_receive_cmds.toggled.connect(lambda v: self._set("process_midi_cmds", v))
         pg.addWidget(self.midi_receive_cmds, 2, 0, 1, 2)
-        self.reprocess_presets = QCheckBox("Re-process Presets  ENABLE")
+        self.reprocess_presets = QCheckBox("Re-Process Presets")
+        self.reprocess_presets.setToolTip(
+            "Allow presets to re-process their commands on multiple presses"
+        )
         self.reprocess_presets.toggled.connect(lambda v: self._set("reprocess_preset", v))
         pg.addWidget(self.reprocess_presets, 2, 2, 1, 2)
 
         pg.addWidget(QLabel("Button Scroll Speed"), 3, 0)
         self.button_delay = QSpinBox()
-        self.button_delay.setRange(0, 250)
+        self.button_delay.setRange(30, 250)
         self.button_delay.valueChanged.connect(lambda v: self._set("button_delay", v))
         pg.addWidget(self.button_delay, 3, 1)
         self.firmware_loaded = QLabel("Firmware Loaded: —")
@@ -116,38 +133,9 @@ class GlobalTab(QWidget):
             og.addWidget(cb, (ch - 1) // 8, (ch - 1) % 8)
         lay.addWidget(offsets)
 
-        exp = QGroupBox("Global Expression Pedal Config")
-        exp.setObjectName("section")
-        eg = QGridLayout(exp)
-        for col, h in enumerate(("Pedal", "Command", "Midi Chan", "CC #", "Type")):
-            eg.addWidget(QLabel(h), 0, col)
-        self.exp_rows: list[dict] = []
-        for p in range(4):
-            eg.addWidget(QLabel(f"Pedal {p + 1}"), p + 1, 0)
-            cmd = QComboBox()
-            cmd.addItems(EXPRESSION_CMD_NAMES)
-            chan = QSpinBox()
-            chan.setRange(0, 16)
-            cc = QSpinBox()
-            cc.setRange(0, 127)
-            etype = QComboBox()
-            etype.addItems(EXPRESSION_MODES[:3])
-            for col, w in enumerate((cmd, chan, cc, etype), start=1):
-                eg.addWidget(w, p + 1, col)
-            self.exp_rows.append({"cmd": cmd, "chan": chan, "cc": cc, "type": etype})
-            cmd.currentIndexChanged.connect(lambda v, i=p: self._set_exp(i, "cmd", v))
-            chan.valueChanged.connect(lambda v, i=p: self._set_exp(i, "chan", v))
-            cc.valueChanged.connect(lambda v, i=p: self._set_exp(i, "cc", v))
-            etype.currentIndexChanged.connect(lambda v, i=p: self._set_exp(i, "type", v))
-        note2 = QLabel(
-            "Per-point SPLIT 25/50/75/100% calibration (as shown in the original editor) is "
-            "not exposed here -- its wire offsets haven't been confirmed against a real "
-            "device or dump."
-        )
-        note2.setObjectName("sectionNote")
-        note2.setWordWrap(True)
-        eg.addWidget(note2, 5, 0, 1, 5)
-        lay.addWidget(exp)
+        self.expression = ExpressionPanel("Expression Pedal Setup", types=True)
+        self.expression.changed.connect(self._on_expression)
+        lay.addWidget(self.expression)
 
         extra = QGroupBox("Additional Settings")
         extra.setObjectName("section")
@@ -160,47 +148,63 @@ class GlobalTab(QWidget):
         xg.addWidget(QLabel("Tuner Source"), 0, 2)
         self.tuner_source = QComboBox()
         self.tuner_source.addItems(TUNER_SOURCES)
-        self.tuner_source.currentIndexChanged.connect(lambda i: self._set("tuner_data_source", i))
+        self.tuner_source.currentIndexChanged.connect(lambda i: i >= 0 and self._set("tuner_data_source", i))
         xg.addWidget(self.tuner_source, 0, 3)
-        xg.addWidget(QLabel("Sync Mode (0-3)"), 1, 0)
-        self.sync_mode = QSpinBox()
-        self.sync_mode.setRange(0, 3)
-        self.sync_mode.valueChanged.connect(lambda v: self._set("sync_mode", v))
-        xg.addWidget(self.sync_mode, 1, 1)
-        xg.addWidget(QLabel("Sync ID (0-20)"), 1, 2)
+        self.sync_mode = self._combo(xg, 1, 0, "Sync Mode", SYNC_MODES, "sync_mode")
         self.sync_id = QSpinBox()
         self.sync_id.setRange(0, 20)
         self.sync_id.valueChanged.connect(lambda v: self._set("sync_id", v))
+        xg.addWidget(QLabel("Sync ID"), 1, 2)
         xg.addWidget(self.sync_id, 1, 3)
         xg.addWidget(QLabel("Tap Tempo CC #"), 2, 0)
         self.tap_tempo_cc = QSpinBox()
         self.tap_tempo_cc.setRange(0, 127)
+        self.tap_tempo_cc.setToolTip("Global CC # for all TAP TEMPO commands")
         self.tap_tempo_cc.valueChanged.connect(lambda v: self._set("tap_tempo_cc", v))
         xg.addWidget(self.tap_tempo_cc, 2, 1)
-        self.midi_thru = QCheckBox("MIDI Thru")
-        self.midi_thru.toggled.connect(lambda v: self._set("midi_thru", v))
-        xg.addWidget(self.midi_thru, 3, 0)
-        self.show_off_red = QCheckBox("Show OFF as Red")
-        self.show_off_red.toggled.connect(lambda v: self._set("show_off_as_red", v))
-        xg.addWidget(self.show_off_red, 3, 1)
-        self.global_ia_mode = QCheckBox("Global IA Mode")
-        self.global_ia_mode.toggled.connect(lambda v: self._set("global_ia_mode", v))
-        xg.addWidget(self.global_ia_mode, 3, 2)
-        self.block_off_ia = QCheckBox("Block OFF IA Switches")
-        self.block_off_ia.toggled.connect(lambda v: self._set("block_off_ia_switches", v))
-        xg.addWidget(self.block_off_ia, 3, 3)
-        self.song_mode_arm = QCheckBox("Song Mode Arm")
-        self.song_mode_arm.toggled.connect(lambda v: self._set("song_mode_arm", v))
-        xg.addWidget(self.song_mode_arm, 4, 0)
-        self.force_ia_resend = QCheckBox("Force IA Resend")
-        self.force_ia_resend.toggled.connect(lambda v: self._set("force_ia_resend", v))
-        xg.addWidget(self.force_ia_resend, 4, 1)
+        self.jr_startup = self._combo(xg, 2, 2, "Jr. Startup Mode", JR_STARTUP_MODES, "button_mode")
+        holds = ["OFF"] + [f"IA #{n}" for n in range(1, 65)]
+        self.menu_hold_1 = self._combo(
+            xg, 3, 0, "MENU Hold IA #1", holds, "menu_hold_ia_switch_1",
+            "IA Switch whose ON messages are triggered if MENU is held for 2 seconds")
+        self.menu_hold_2 = self._combo(
+            xg, 3, 2, "MENU Hold IA #2", holds, "menu_hold_ia_switch_2",
+            "IA Switch whose ON messages are triggered if MENU is held for 3 seconds")
+        self.ia_hold = self._combo(
+            xg, 4, 0, "IA Hold Type", IA_HOLD_TYPES, "ia_switch_multi_press",
+            "If an IA Switch is held for 1 or 2 seconds, trigger the IA switch on page 1 or 2")
+        self.midi_thru = self._check(
+            xg, 5, 0, "Allow MIDI Thru", "midi_thru",
+            "Jr. can pass all incoming data THRU to its output")
+        self.shut_red_leds = self._check(
+            xg, 5, 1, "Shut RED LEDS OFF", "shut_red_leds",
+            "Shut the LEDs on the IA Switches OFF if in a RED state. Still behaves as a RED state")
+        self.global_ia_mode = self._check(
+            xg, 5, 2, "Global IA Mode", "global_ia_mode",
+            "Stop presets from processing initial states. All IA Switch states are kept between presets")
+        self.block_off_ia = self._check(
+            xg, 5, 3, 'Block "OFF" IA Switches', "block_off_ia_switches",
+            "Block the user from triggering an IA switch if it is OFF (not RED)")
+        self.song_mode_arm = self._check(
+            xg, 6, 0, "Song Chg: Auto Trigger P1", "song_mode_arm",
+            "Default is ARM. Check this box to automatically trigger P1 upon song change")
+        self.force_ia_resend = self._check(
+            xg, 6, 1, "FORCE IA RESEND (ALL)", "force_ia_resend",
+            "ALL presets will re-trigger their IA switches regardless of preset-level settings")
         lay.addWidget(extra)
         lay.addStretch(1)
+
+    def current_frame(self):
+        return self._config.frame if self._config is not None else None
+
+    def reload(self) -> None:
+        if self._dump is not None:
+            self.set_dump(self._dump)
 
     def set_dump(self, dump) -> None:
         self._dump = dump
         frames = dump.by_type(self.RECORD_TYPE)
+        self.missing_note.setVisible(not frames)
         if not frames:
             self._config = None
             self.setEnabled(False)
@@ -210,7 +214,7 @@ class GlobalTab(QWidget):
         self._loading = True
         c = self._config
         self.preset_select.setCurrentIndex(0 if c.preset_select == 6 else 1)
-        self.midi_channel.setValue(c.midi_receive_channel)
+        self.midi_channel.setValue(c.midi_receive_channel + 1)
         self.sysex_id.setValue(c.sysex_id)
         self.midi_receive_cmds.setChecked(c.process_midi_cmds)
         self.reprocess_presets.setChecked(c.reprocess_preset)
@@ -222,18 +226,19 @@ class GlobalTab(QWidget):
             cb.blockSignals(True)
             cb.setChecked(c.midi_chan_pc_offset(ch))
             cb.blockSignals(False)
-        for p, row in enumerate(self.exp_rows):
-            row["cmd"].setCurrentIndex(c.expression_cmd(p))
-            row["chan"].setValue(c.expression_chan(p))
-            row["cc"].setValue(c.expression_cc(p))
-            row["type"].setCurrentIndex(min(c.exp_type(p), 2))
+        self.expression.bind(c)
         self.lcd_contrast.setValue(c.lcd_contrast)
-        self.tuner_source.setCurrentIndex(min(c.tuner_data_source, len(TUNER_SOURCES) - 1))
-        self.sync_mode.setValue(c.sync_mode)
+        self.tuner_source.setCurrentIndex(c.tuner_data_source if c.tuner_data_source < len(TUNER_SOURCES) else -1)
+        for combo, v in (
+            (self.sync_mode, c.sync_mode), (self.jr_startup, c.button_mode),
+            (self.menu_hold_1, c.menu_hold_ia_switch_1), (self.menu_hold_2, c.menu_hold_ia_switch_2),
+            (self.ia_hold, c.ia_switch_multi_press),
+        ):
+            combo.setCurrentIndex(v if v < combo.count() else -1)
         self.sync_id.setValue(c.sync_id)
         self.tap_tempo_cc.setValue(c.tap_tempo_cc)
         self.midi_thru.setChecked(c.midi_thru)
-        self.show_off_red.setChecked(c.show_off_as_red)
+        self.shut_red_leds.setChecked(c.shut_red_leds)
         self.global_ia_mode.setChecked(c.global_ia_mode)
         self.block_off_ia.setChecked(c.block_off_ia_switches)
         self.song_mode_arm.setChecked(c.song_mode_arm)
@@ -259,18 +264,29 @@ class GlobalTab(QWidget):
         self._config.set_midi_chan_pc_offset(channel, v)
         self.dirty.emit()
 
-    def _set_exp(self, pedal: int, field: str, v: int) -> None:
-        if self._loading or self._config is None:
-            return
-        if field == "cmd":
-            self._config.set_expression_cmd(pedal, v)
-        elif field == "chan":
-            self._config.set_expression_chan(pedal, v)
-        elif field == "cc":
-            self._config.set_expression_cc(pedal, v)
-        elif field == "type":
-            self._config.set_exp_type(pedal, v)
-        self.dirty.emit()
+    def _on_expression(self) -> None:
+        if not self._loading:
+            self.dirty.emit()
+
+    def _combo(self, grid, row, col, label, items, attr, tip="") -> QComboBox:
+        box = QComboBox()
+        box.addItems(items)
+        box.setToolTip(tip)
+        box.currentIndexChanged.connect(lambda i: i >= 0 and self._set(attr, i))
+        grid.addWidget(QLabel(label), row, col)
+        grid.addWidget(box, row, col + 1)
+        return box
+
+    def _check(self, grid, row, col, label, attr, tip) -> QCheckBox:
+        box = QCheckBox(label)
+        box.setToolTip(tip)
+        box.toggled.connect(lambda v: self._set(attr, v))
+        grid.addWidget(box, row, col)
+        return box
+
+    def preset_offsets(self) -> list[bool]:
+        """Per-channel "preset display offset" flags, for MidiGrid.set_device_names()."""
+        return [cb.isChecked() for cb in self.offset_boxes]
 
     def device_names_list(self) -> list[str]:
         """The 16 configured MIDI device names, for MidiGrid.set_device_names()."""

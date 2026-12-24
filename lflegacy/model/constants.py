@@ -60,9 +60,9 @@ RECORD_COUNTS = {
 
 # MidiFootController.java GetSyncDevicesEffects(n).
 SYNC_DEVICE_NAMES = {
-    0: "None",
-    1: "Axe-FX",
-    2: "Line6 POD xt",
+    0: "NO SYNC",
+    1: "AXE-FX",
+    2: "LINE6 POD Series",
     3: "Liquid-Tracks",
 }
 
@@ -88,20 +88,30 @@ SYNC_DEVICE_EFFECTS: dict[int, list[str]] = {
 
 # Config.java MIDI-device "personality" names that trigger special device-aware handling
 # (e.g. Axe-FX gets 14-bit Program Change addressing). See ComboMidiChanEditor.java.
-PERSONALITY_NAMES = ("LIQTRKS", "LIQPOD", "AXE-FX", "LINEPOD", "ECLIPSE")
+PERSONALITY_NAMES = ("LIQTRKS", "L-IPOD", "AXE-FX", "LINEPOD", "ECLIPSE", "G-MAJOR")
 
-# Expression-pedal per-pedal modes (LiquidFoot_PRO_v190.pdf p66-67).
+# Expression-pedal per-pedal modes: LiquidFootView.java L4182; behaviour in the Pro manual p66-67.
 EXPRESSION_MODES = (
     "Continuous",
-    "Latch (Stomp)",
+    "Latch (On / Off)",
     "Momentary",
-    "One-Shot",
+    "One Shot",
     "Broadcast",
-    "Trigger IA-Switch",
+    "IA Trigger",
 )
 
+# IASwitch.switch_type (LiquidFootView.java L2878).
+IA_SWITCH_TYPES = ("Stomp (Normal)", "Momentary", "Step-Thru", "Quick Tap", "Tap Tempo")
+
+# Config dropdowns, index-for-index (LiquidFootView.java L4341-4373).
+JR_STARTUP_MODES = ("4 Button", "3 Button", "8 Presets", "8 IA Switches")  # Config.button_mode
+IA_HOLD_TYPES = ("OFF", "1 Second Hold Only Trigger", "1 & 2 Second Hold Trigger")
+SYNC_MODES = ("OFF", "MASTER", "SLAVE", "MASTER & SLAVE")
+SONG_PRESET_MODES = ("6 Button Preset Mode", "12 Button Preset Mode")
+
 # Global tuner data source options (Config.tuner_data_source).
-TUNER_SOURCES = ("Internal", "Liquid-Tracks", "TC G-Force / Axe-FX")
+# LiquidFootView.java L4328; the manuals agree Liquid-Tracks is the default (index 0).
+TUNER_SOURCES = ("Liquid-Tracks", "G-Major", "AXE-FX")
 
 # Expression-pedal override command names, shared by Preset.expression_cmd/Config.expression_cmd
 # (both use the same cmd+7 nibble scheme). LiquidFootView.java L2336 jComboBoxPresetExpCmd1.

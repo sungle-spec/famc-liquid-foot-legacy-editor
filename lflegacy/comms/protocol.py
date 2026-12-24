@@ -55,6 +55,9 @@ class DeviceInfo:
     fw_major: int
     fw_minor: int
     is_jr: bool
+    has_base_module: bool = False
+    has_lite_extender: bool = False
+    has_feature_set_a: bool = False
 
     @property
     def firmware_version(self) -> int:
@@ -77,10 +80,15 @@ def build_request(op: int, n: int, dev_id: int = 0x7F) -> bytes:
 
 def parse_connection_reply(raw: bytes) -> DeviceInfo:
     """17-byte connection-test reply. Config.java SetHardwareConfigSysex (~L322-343):
-    [4]=verMajor, [5]=verMinor, [9]=model flag (0=Pro, 5=Jr)."""
+    [4]=verMajor, [5]=verMinor, [6]=base module, [7]=lite extender, [8]=feature set A,
+    [9]=model flag (0=Pro, 5=Jr)."""
     if len(raw) != 17:
         raise NoReply(f"connection-test reply must be 17 bytes, got {len(raw)}")
-    return DeviceInfo(fw_major=raw[4], fw_minor=raw[5], is_jr=(raw[9] == 5))
+    return DeviceInfo(
+        fw_major=raw[4], fw_minor=raw[5], is_jr=(raw[9] == 5),
+        has_base_module=(raw[6] == 1), has_lite_extender=(raw[7] == 1),
+        has_feature_set_a=(raw[8] == 1),
+    )
 
 
 def connection_test(

@@ -1,9 +1,9 @@
-"""LIQUID-FOOT MODULES tab: read-only hardware/firmware detection, matching the original's
-two checklists. Only "Firmware Detected" is backed by a confirmed field (Config.fw_ver_major/
-minor); the individual module-detection bits (isBaseModule/isLiteExtensionCode/... in
-Config.java) read from parts of the sysex payload we haven't mapped to our `values` offsets
-with confidence -- see docs/JAR_DIVERGENCES.md. Rather than guess, those checkboxes stay
-disabled and unchecked."""
+"""LIQUID-FOOT MODULES tab: read-only, matching the original's two checklists.
+
+The original fills this from the device's *connection-test reply*, not from any saved record
+(Config.java SetHardwareConfigSysex), so it only means something while connected. It reads three
+flags: base module, Lite extender, feature set A. Sets B/C are hard-coded "no" and the add-on
+boxes are never wired to anything in editor v1.10, so they stay unticked here too."""
 from __future__ import annotations
 
 from PySide6.QtWidgets import QCheckBox, QGridLayout, QGroupBox, QHBoxLayout, QLabel, QVBoxLayout, QWidget
@@ -23,7 +23,7 @@ _ADDON_MODULES = (
 )
 
 _INTERNAL_FUNCTIONS = (
-    "Liquid Foot Pro Base Module",
+    "Liquid Foot Base Module",
     "Liquid Foot Lite Extender",
     "Extended Feature Set A",
     "Extended Feature Set B",
@@ -36,13 +36,14 @@ class ModulesTab(QWidget):
 
     def __init__(self):
         super().__init__()
-        self._config = None
+        self._info = None
+        self._config_version = None
         lay = QVBoxLayout(self)
 
         note = QLabel(
-            "Detection reflects the loaded dump/connected device where confirmed. This "
-            "editor has never been tested against real hardware; individual module-detection "
-            "bits below are unverified and shown disabled -- see docs/JAR_DIVERGENCES.md."
+            "Read from the device when you connect; it isn't stored in backup files. The original "
+            "editor never implemented detection for the add-on modules or Feature Sets B and C, "
+            "so those can't be shown either."
         )
         note.setObjectName("sectionNote")
         note.setWordWrap(True)
@@ -80,11 +81,29 @@ class ModulesTab(QWidget):
         lay.addStretch(1)
 
     def set_dump(self, dump) -> None:
-        frames = dump.by_type(self.RECORD_TYPE)
-        if not frames:
-            self._config = None
-            self.firmware_label.setText("Firmware Detected: —")
-            return
-        self._config = wrap(frames[0])
-        c = self._config
-        self.firmware_label.setText(f"Firmware Detected: Ver {c.fw_ver_major}.{c.fw_ver_minor:02d}")
+        self._config_version = None
+        for frame in dump.by_type(self.RECORD_TYPE):
+            c = wrap(frame)
+            self._config_version = (c.fw_ver_major, c.fw_ver_minor)
+        self._show_firmware()
+
+    def set_device_info(self, info) -> None:
+        """`info` is a comms DeviceInfo, or None once disconnected."""
+        self._info = info
+        flags = (
+            (info.has_base_module, info.has_lite_extender, info.has_feature_set_a)
+            if info is not None else (False, False, False)
+        )
+        for box, on in zip(self.internal_boxes, flags):
+            box.setChecked(on)
+        self._show_firmware()
+
+    def _show_firmware(self) -> None:
+        if self._info is not None:
+            model = "Liquid-Foot Jr." if self._info.is_jr else "Liquid-Foot Pro"
+            text = f"Ver {self._info.fw_major}.{self._info.fw_minor:02d} ({model})"
+        elif self._config_version and any(self._config_version):
+            text = "Ver {}.{:02d} (from the open file)".format(*self._config_version)
+        else:
+            text = "NONE DETECTED"
+        self.firmware_label.setText(f"Firmware Detected: {text}")

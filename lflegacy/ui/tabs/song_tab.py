@@ -13,14 +13,13 @@ from PySide6.QtWidgets import (
     QVBoxLayout,
 )
 
-from ...model import wrap
+from ...model.constants import SONG_PRESET_MODES
 from ...model.preset import PRESET_COUNT
 from ...model.song import PRESET_SLOT_COUNT
 from ..components import RecordHeader, section
 from ..midi_grid import MidiGrid
+from ..slot_combo import record_labels, show_slot
 from .base import RecordTab
-
-_PRESET_MODE_NAMES = ("6 Button Preset Mode", "12 Button Preset Mode")
 
 
 class SongsTab(RecordTab):
@@ -31,7 +30,7 @@ class SongsTab(RecordTab):
         lay = QVBoxLayout(self)
 
         self.preset_mode = QComboBox()
-        self.preset_mode.addItems(_PRESET_MODE_NAMES)
+        self.preset_mode.addItems(SONG_PRESET_MODES)
         self.preset_mode.currentIndexChanged.connect(self._on_preset_mode)
 
         self.header = RecordHeader("Song", has_name=True, corner=self.preset_mode)
@@ -40,7 +39,7 @@ class SongsTab(RecordTab):
         lay.addWidget(self.header)
 
         opts = QGridLayout()
-        opts.addWidget(QLabel("Tempo (31-250)"), 0, 0)
+        opts.addWidget(QLabel("Tempo (BPM)"), 0, 0)
         self.tempo = QSpinBox()
         self.tempo.setRange(31, 250)
         self.tempo.valueChanged.connect(self._on_tempo)
@@ -48,7 +47,7 @@ class SongsTab(RecordTab):
         self.tempo_active = QCheckBox("Tempo Active")
         self.tempo_active.toggled.connect(self._on_tempo_mode)
         opts.addWidget(self.tempo_active, 0, 2)
-        self.tempo_preset_override = QCheckBox("Tempo Preset Override")
+        self.tempo_preset_override = QCheckBox("Override Preset Tempos")
         self.tempo_preset_override.toggled.connect(self._on_tempo_override)
         opts.addWidget(self.tempo_preset_override, 0, 3)
         lay.addLayout(opts)
@@ -67,7 +66,8 @@ class SongsTab(RecordTab):
             self.slot_boxes.append(box)
             cell.addWidget(box)
             if 2 <= (i + 1) <= 6:
-                blk = QCheckBox("Block")
+                blk = QCheckBox(f"Block P{i + 1}")
+                blk.setToolTip("Block this switch from reacting to user press")
                 blk.toggled.connect(lambda v, n=i + 1: self._on_block(n, v))
                 self.block_boxes[i + 1] = blk
                 cell.addWidget(blk)
@@ -76,7 +76,7 @@ class SongsTab(RecordTab):
 
         self.midi = MidiGrid()
         self.midi.edited.connect(self.dirty)
-        self.midi_section = section("MIDI Trigger Messages (5)", self.midi)
+        self.midi_section = section("Song MIDI Commands (5)", self.midi)
         lay.addWidget(self.midi_section)
 
         self._loading = False
@@ -84,16 +84,9 @@ class SongsTab(RecordTab):
     def _on_count_changed(self, n: int) -> None:
         self.header.set_count(n)
 
-    def _preset_choices(self) -> list[str]:
-        names_by_num: dict[int, str] = {}
-        if self._dump is not None:
-            for f in self._dump.by_type(1):
-                names_by_num[f.rec_num] = wrap(f).name.strip()
-        items = ["0 - (none)"]
-        for n in range(PRESET_COUNT):
-            name = names_by_num.get(n, "").strip() or "(empty)"
-            items.append(f"{n + 1} - {name}")
-        return items
+    def _enable_slots(self, twelve_button: bool) -> None:
+        for box in self.slot_boxes[6:]:  # P7-P12 only exist in 12-button mode
+            box.setEnabled(twelve_button)
 
     def _load_index(self, idx: int) -> None:
         song = self.current_record()
@@ -106,13 +99,10 @@ class SongsTab(RecordTab):
         self.tempo.setValue(song.tempo)
         self.tempo_active.setChecked(song.tempo_mode)
         self.tempo_preset_override.setChecked(song.preset_tempo_override)
-        choices = self._preset_choices()
+        labels = record_labels(self._dump, 1, PRESET_COUNT)
         for i, box in enumerate(self.slot_boxes):
-            box.blockSignals(True)
-            box.clear()
-            box.addItems(choices)
-            box.setCurrentIndex(min(song.preset_slot(i), len(choices) - 1))
-            box.blockSignals(False)
+            show_slot(box, labels, song.preset_slot(i))
+        self._enable_slots(song.preset_mode)
         for n, blk in self.block_boxes.items():
             blk.blockSignals(True)
             blk.setChecked(song.pblock(n))
@@ -134,6 +124,7 @@ class SongsTab(RecordTab):
         r = self.current_record()
         if r:
             r.preset_mode = idx == 1
+            self._enable_slots(r.preset_mode)
             self.dirty.emit()
 
     def _on_tempo(self, v: int) -> None:

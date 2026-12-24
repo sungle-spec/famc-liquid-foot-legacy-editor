@@ -4,6 +4,39 @@ Notable changes to this project, loosely following [Keep a Changelog](https://ke
 See [GitHub Releases](https://github.com/sungle-spec/famc-liquid-foot-legacy-editor/releases)
 for downloadable bundles.
 
+## [0.1.1] — 2026-12-24
+
+The original editor's own code was run side by side with this one to check every field
+([docs/RE_NOTES.md](docs/RE_NOTES.md)). That turned up several errors in 0.1.0.
+
+> **If you edited a file with 0.1.0,** check any Song or Set List slot, and the MIDI Thru setting,
+> that you changed there. The slot now shows what was really stored: one record later than the name
+> you picked. Files you only opened and saved are unaffected.
+
+### Fixed
+
+- Song and Set List slots were off by one, both shown and stored. There is no "(none)" choice: a
+  stored 0 is record 1.
+- MIDI Thru was inverted.
+- "Show OFF as Red" is really "Shut RED LEDS OFF". Many other labels now use the original wording and
+  have its tooltips.
+- Tuner source names were wrong; pedal types One Shot, Broadcast and IA Trigger could not be chosen;
+  IA switch types Quick Tap and Tap Tempo were unnamed.
+- PC # values for AXE-FX and ECLIPSE channels are one number instead of two raw bytes, and follow the
+  Global display offset. SYSEX BLK message numbers are 1-140.
+- MIDI channels are shown as 1-16 everywhere.
+- Reading one record from the device no longer jumps back to record 1.
+
+### Added
+
+- New / Copy / Paste for the current record, as on the original toolbar.
+- File > New Blank Rig, Add Missing Records, and Export Mappings.
+- Global Settings can be read and sent on their own. Jr. startup mode, MENU-hold switches and IA hold
+  type are now editable.
+- The Modules tab shows what the connected unit reports.
+- Rename by double-click in the Preset Sorter.
+- A warning before unsaved changes are discarded.
+
 ## [0.1.0] — 2026-07-16
 
 First packaged release.
@@ -14,8 +47,7 @@ First packaged release.
   (Preset, Song, IA-Switch, Config, Setlist, SysexMsg), verified against a real 372-record
   device backup — see [docs/LEGACY_PROTOCOL.md](docs/LEGACY_PROTOCOL.md).
 - **Full desktop editor** (PySide6): all seven record types across dedicated tabs, plus a
-  Preset Sorter (drag-and-drop reordering with automatic Song-reference rewriting) not
-  present in the original Java editor.
+  Preset Sorter that, unlike the original's, keeps Songs pointing at the same presets.
 - **Device transfer over MIDI/DIN**: per-record and full-dump pull/push, connection
   detection (Pro vs. Junior, firmware version), and a Read Back & Compare action to work
   around the protocol's fire-and-forget writes.

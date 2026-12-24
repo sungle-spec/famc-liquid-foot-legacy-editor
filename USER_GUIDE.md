@@ -42,6 +42,16 @@ firmware-level tools produce. **File → Open** loads one; the app tolerates unk
 truncated records without dropping them, and **Save** never reorders what it doesn't
 recognize.
 
+**File → New Blank Rig** starts from empty records. **File → Add Missing Records** fills in whatever
+a file lacks, such as IA switches in an older backup. Blank records are real records: sending the
+file back as a Full Dump overwrites those slots on the unit. **File → Export Mappings** writes a text
+list of preset, song and set list names.
+
+## Editing records
+
+**New**, **Copy** and **Paste** on the toolbar act on the record you're looking at. New clears it and
+keeps a copy, so Paste straight afterwards brings it back.
+
 ## Using the tabs
 
 The tabs are laid out in the same order, and mostly the same groupings, as the original
@@ -55,13 +65,15 @@ type.
 device names you've set on the **Global** tab (falling back to "Midi N"); pick **SPECIAL** as
 the Command and that same column swaps to the 16 special sub-commands (TUNER, STEP, IA Page
 Set, Blast chan 1-16, ...). **HELP w/ Data 1 & 2** explains what those special commands, and
-the ordinary MIDI commands, expect in the Data 1/Data 2 columns. Below that: **Expression
+the ordinary MIDI commands, expect in the Data 1/Data 2 columns. **PC #** on a channel whose device is
+named `AXE-FX` goes up to 383, and `ECLIPSE` up to 999. Below that: **Expression
 Pedal Over-Ride** (per-pedal command/channel/CC/min/max) and a 64-button **IA Initial
 States** grid (click to cycle Off → Green → Red).
 
-**Songs** — the 12 preset slots (**P1–P12**) are dropdowns showing "N - preset name"; P2–P6
-each have a **Block** checkbox alongside them (Song.pblock). **Tempo Active** and **Tempo
-Preset Override** control whether the song's own tempo is used and whether presets loaded
+**Songs** — the 12 preset slots (**P1–P12**) are dropdowns showing "N - preset name"; P7–P12
+are only used in 12 Button Preset Mode. A slot always points at some preset: unused ones point at
+preset 1. P2–P6 each have a **Block** checkbox that stops the button reacting. **Tempo Active** and
+**Override Preset Tempos** control whether the song's own tempo is used and whether presets loaded
 within the song can override it.
 
 **Set Lists** — 20 song slots (**Song 1–Song 20**) as "N - song name" dropdowns, two columns
@@ -70,7 +82,7 @@ of ten.
 **IA Switches** — IA switches have no name on the wire, so the header shows a computed
 **"Switch Not Linked"** / **"Clone of IA Switch N"** status instead. One MIDI message table
 is shared between the ON and OFF banks — click the banner above it
-("MIDI OFF MESSAGES (PRESS for MIDI ON Messages)") to flip which bank you're editing. The
+("MIDI ON MESSAGES (PRESS for MIDI OFF Messages)") to flip which bank you're editing. The
 **Switch Group Indicator Dash** at the bottom highlights every switch (S1–S64) sharing the
 current switch's group; click one to jump to it.
 
@@ -82,19 +94,17 @@ default).
 button mode, MIDI receive channel/sysex number, button scroll speed, firmware version),
 **MIDI Device Names** (16 channel names) alongside a **Reserved Personality Names** reference
 box (device names like `AXE-FX` or `G-MAJOR` that trigger special handling elsewhere),
-**MIDI Channel Preset Displ. Offset** (16 per-channel checkboxes), **Global Expression Pedal
-Config** (per-pedal command/channel/CC/type — the original's per-point SPLIT 25/50/75/100%
-calibration isn't exposed here; its wire offsets aren't confirmed), and a trailing
-**Additional Settings** section for the rest (LCD contrast, sync/tap-tempo, misc toggles).
+**MIDI Channel Preset Displ. Offset** (tick a channel if that device numbers its presets from 1),
+**Expression Pedal Setup** (per-pedal command/channel/CC/type), and **Additional Settings** for the
+rest. Hover over a setting to see the original editor's explanation. These settings include your
+pedals' calibration, so only send Global Settings back to the unit they came from.
 
-**Liquid-Foot Modules** — read-only hardware/firmware detection. Only **Firmware Detected**
-is backed by a confirmed field; the individual "Add-on Modules Detected" / "Internal Function
-Detection" checkboxes are shown disabled and unchecked because their wire offsets couldn't be
-confirmed without a real device — see
-[docs/JAR_DIVERGENCES.md](docs/JAR_DIVERGENCES.md#module-detection-bits-liquid-foot-modules-tab-are-not-wired).
+**Liquid-Foot Modules** — what the connected unit reports about itself: model, firmware, and which
+internal functions it has. Nothing is ticked until you connect. The original never detected the
+add-on modules, so those stay empty.
 
-**Preset Sorter** — this editor's own addition (not in the original): drag a preset to
-reorder it, and every Song's preset-slot references are rewritten automatically so each song
+**Preset Sorter** — drag a preset to reorder it, or double-click to rename it. Unlike the original
+editor, every Song's preset-slot references are rewritten automatically so each song
 still selects the same preset by name.
 
 ## What's not supported (or barely)

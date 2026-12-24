@@ -20,13 +20,11 @@ from PySide6.QtWidgets import (
 )
 
 from ...model import wrap
-from ...model.constants import SYNC_DEVICE_EFFECTS, SYNC_DEVICE_NAMES
-from ...model.iaswitch import IA_TYPE_MOMENTARY, IA_TYPE_STEP_THRU, IA_TYPE_STOMP
+from ...model.constants import IA_SWITCH_TYPES, SYNC_DEVICE_EFFECTS, SYNC_DEVICE_NAMES
 from ..components import RecordHeader, section
 from ..midi_grid import MidiGrid
 from .base import RecordTab
 
-_SWITCH_TYPE_NAMES = {IA_TYPE_STOMP: "Stomp", IA_TYPE_MOMENTARY: "Momentary", IA_TYPE_STEP_THRU: "Step-Thru"}
 _SWITCH_COUNT = 64
 
 
@@ -50,7 +48,8 @@ class GroupIndicatorDash(QGroupBox):
 
     def bind(self, groups: list[int], current_group: int) -> None:
         for n, b in enumerate(self._buttons):
-            match = n < len(groups) and groups[n] == current_group
+            # Group 0 means "no group", so it never lights anything up.
+            match = current_group != 0 and groups[n] == current_group
             b.setStyleSheet(
                 "background: #5dd84f; color: #0c1a0c; font-weight: 700;" if match else ""
             )
@@ -76,7 +75,8 @@ class IASwitchTab(RecordTab):
         og = QGridLayout(opts)
         og.addWidget(QLabel("Type"), 0, 0)
         self.switch_type = QComboBox()
-        self.switch_type.addItems([_SWITCH_TYPE_NAMES.get(i, f"Type {i}") for i in range(5)])
+        self.switch_type.addItems(IA_SWITCH_TYPES)
+        self.switch_type.setToolTip("Defines the behaviour of this IA Switch")
         self.switch_type.currentIndexChanged.connect(self._on_switch_type)
         og.addWidget(self.switch_type, 0, 1)
 
@@ -86,15 +86,18 @@ class IASwitchTab(RecordTab):
         self.sync_device.currentIndexChanged.connect(self._on_sync_device)
         og.addWidget(self.sync_device, 0, 3)
 
-        og.addWidget(QLabel("Linked (clone of; 0=none)"), 1, 0)
+        og.addWidget(QLabel("IA Clone"), 1, 0)
         self.clone_of = QSpinBox()
         self.clone_of.setRange(0, 64)
+        self.clone_of.setSpecialValueText("OFF")
+        self.clone_of.setToolTip("0=OFF, 1-64 for IA Switch # to Clone")
         self.clone_of.valueChanged.connect(self._on_clone)
         og.addWidget(self.clone_of, 1, 1)
 
-        og.addWidget(QLabel("Group Assignment (0-15)"), 1, 2)
+        og.addWidget(QLabel("Group"), 1, 2)
         self.group = QSpinBox()
         self.group.setRange(0, 15)
+        self.group.setToolTip("DEFAULT=0 (no group), otherwise assign it a group #")
         self.group.valueChanged.connect(self._on_group)
         og.addWidget(self.group, 1, 3)
 
@@ -107,14 +110,15 @@ class IASwitchTab(RecordTab):
         self.sync_effect2.currentIndexChanged.connect(lambda i: self._on_effect(2, i))
         og.addWidget(self.sync_effect2, 2, 3)
 
-        self.is_global = QCheckBox("Global (ignores preset state)")
+        self.is_global = QCheckBox("Global")
+        self.is_global.setToolTip("Keeps its state between presets instead of taking the preset's initial state")
         self.is_global.toggled.connect(self._on_global)
         og.addWidget(self.is_global, 3, 0, 1, 2)
         lay.addWidget(opts)
 
         self.midi = MidiGrid()
         self.midi.edited.connect(self.dirty)
-        self._bank = 0  # 0 = OFF messages, 1 = ON messages
+        self._bank = 1  # 0 = OFF messages, 1 = ON messages (editor v1.10 opens on ON)
         self.bank_btn = QPushButton()
         self.bank_btn.setObjectName("xfer")
         self.bank_btn.clicked.connect(self._toggle_bank)
