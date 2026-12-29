@@ -42,7 +42,7 @@ dist\LFLegacyEditor\LFLegacyEditor.exe --selftest       # Windows
   click "More info" → "Run anyway". Authenticode signing isn't wired up here either.
 - **Linux:** the AppImage needs its execute bit set (`chmod +x LFLegacyEditor-*.AppImage`)
   before it will run; MIDI access may also need the user in the `dialout`/`audio` group
-  depending on distro.
+  depending on distro. It needs glibc 2.35 or newer (Ubuntu 22.04, Debian 12 or later).
 
 No reference material (manuals, real device dumps, decompiled JAR sources) is ever bundled —
 `reference/` is gitignored and the app starts empty until you open a `.syx` or connect to a
@@ -58,6 +58,20 @@ device.
   the bundle's symlinks — plain `zip` doesn't), Windows → `.zip` of the one-dir folder,
   Linux → `.AppImage`. Every run's bundles are uploaded as workflow artifacts regardless of
   trigger.
+
+The Linux bundle is built on Ubuntu 22.04, not 24.04, because an AppImage only runs on systems with at
+least the glibc it was built against. GitHub retires that image on 17 April 2027; after that the
+build has to move, and Ubuntu 22.04 and Debian 12 users will need to run from source.
+
+### Updating the pinned packages
+
+`requirements*.txt` give the oldest versions that should work. `constraints.txt` gives the exact ones
+CI and releases use; to match them locally, add `-c constraints.txt` to `pip install` on Python 3.12.
+Nothing updates them automatically:
+
+1. Remove `-c constraints.txt` from both workflows in a pull request. CI then installs the newest versions.
+2. Copy the versions from the "Successfully installed" line of all three jobs into `constraints.txt`.
+3. Put `-c constraints.txt` back, and run the *build* workflow with `release_tag` empty before merging.
 
 ### Cutting a release
 

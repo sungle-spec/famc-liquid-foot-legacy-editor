@@ -16,7 +16,9 @@ for downloadable bundles.
 
 ### Changed
 
-- CI runs on Ubuntu 24.04 (Ubuntu 22.04 is deprecated) and current GitHub Actions versions.
+- Tests run on Ubuntu 24.04 and current GitHub Actions versions. The Linux AppImage is still built on
+  Ubuntu 22.04, so it keeps working on Ubuntu 22.04 and Debian 12.
+- CI and release builds install the exact package versions in `constraints.txt`.
 - The Linux AppImage is built with fixed, checksum-verified versions of `appimagetool` (1.9.1) and the
   AppImage runtime (20251108) instead of whatever was newest that day.
 - LICENSE, README, and comments that had been copied from the Liquid Foot+ editor now
