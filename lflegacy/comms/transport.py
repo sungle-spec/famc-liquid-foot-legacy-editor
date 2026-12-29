@@ -48,7 +48,14 @@ class MidiTransport:
 
         self._mido = mido
         self.out = mido.open_output(out_name)
-        self.inp = mido.open_input(in_name)
+        try:
+            self.inp = mido.open_input(in_name)
+        except Exception:
+            try:
+                self.out.close()
+            except Exception:
+                pass
+            raise
 
     def send(self, data: bytes) -> None:
         # One complete message: sysex including F0..F7, or a short message such as Program Change.

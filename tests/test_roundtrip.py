@@ -49,6 +49,16 @@ def test_editing_one_preset_only_changes_that_frame(real_dump_bytes):
     assert changed == [dump.frames.index(preset0)]
 
 
+def test_save_replaces_atomically(tmp_path):
+    from lflegacy.codec.frame import Frame
+
+    dump = Dump(frames=[Frame.new(5, 0, [0] * 37)])
+    out = tmp_path / "rig.syx"
+    dump.save(out)
+    assert out.read_bytes() == dump.to_bytes()
+    assert not (tmp_path / "rig.syx.tmp").exists()
+
+
 @requires_real_dump
 def test_save_then_load_is_byte_exact(tmp_path, real_dump_bytes):
     dump = Dump.from_bytes(real_dump_bytes)

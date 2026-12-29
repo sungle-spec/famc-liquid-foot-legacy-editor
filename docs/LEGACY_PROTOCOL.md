@@ -128,7 +128,9 @@ A `.syx` backup is a **flat concatenation of dump frames** — no wrapper, no in
 scans for `F0 ... F7` runs and **dispatches purely by total message length** (278→Preset,
 167 or 99→Song, 277→IASwitch, 89→Setlist, 84→SysexMsg, 524→Config), independent of the `TYPE`
 byte (which is cross-checked, not relied on). Save order is preset→song→setlist→IASwitch→
-sysexmsg→config, matching the JAR's `SaveSysexFile()`; this editor never reorders records.
+sysexmsg→config, matching the JAR's `SaveSysexFile()`. Loading and saving keep the file's
+existing order. The Preset Sorter is the one action that relocates preset records and
+rewrites Song slot references; see [JAR_DIVERGENCES.md](JAR_DIVERGENCES.md).
 
 ## Data model summary
 

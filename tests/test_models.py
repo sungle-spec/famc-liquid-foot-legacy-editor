@@ -209,6 +209,22 @@ def test_sysexmsg_model_round_trip():
     assert reparsed.values[33] == 5
 
 
+def test_song_preset_slot_rejects_out_of_range():
+    song = wrap(_fresh_frame(2, [0] * 76))
+    song.set_preset_slot(0, 251)
+    assert song.preset_slot(0) == 251
+    song.set_preset_slot(0, 252)
+    assert song.preset_slot(0) == 251
+
+
+def test_setlist_song_slot_rejects_out_of_range():
+    setlist = wrap(_fresh_frame(5, [0] * 37))
+    setlist.set_song_slot(0, 99)
+    assert setlist.song_slot(0) == 99
+    setlist.set_song_slot(0, 100)
+    assert setlist.song_slot(0) == 99
+
+
 def test_wrap_unknown_type_raises():
     import pytest
 

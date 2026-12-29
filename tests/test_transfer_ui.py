@@ -10,8 +10,6 @@ from lflegacy.codec.dump import Dump
 from lflegacy.codec.frame import Frame
 from lflegacy.ui.app import MainWindow
 
-from .conftest import REAL_DUMP_PATH, requires_real_dump
-
 pytest.importorskip("PySide6")
 
 
@@ -59,6 +57,32 @@ def window(qtbot):
     return win
 
 
+def test_failed_connect_closes_the_midi_ports(window, qtbot, monkeypatch):
+    closed = []
+
+    class BoomTransport:
+        def __init__(self, out_name, in_name):
+            self.out_name, self.in_name = out_name, in_name
+
+        def close(self):
+            closed.append(True)
+
+        def send(self, data):
+            pass
+
+        def read_one_frame(self, overall_timeout=3.0):
+            return b""
+
+        def flush_input(self):
+            pass
+
+    monkeypatch.setattr("lflegacy.ui.app.MidiTransport", BoomTransport)
+    window._on_connect_requested("OUT", "IN")
+    qtbot.waitUntil(lambda: window._runner is None, timeout=2000)
+    assert closed == [True]
+    assert window._session is None
+
+
 def test_transfer_without_connection_warns(window, monkeypatch):
     warned = []
     monkeypatch.setattr(
@@ -68,18 +92,16 @@ def test_transfer_without_connection_warns(window, monkeypatch):
     assert len(warned) == 1
 
 
-@requires_real_dump
 def test_from_device_updates_current_preset(window, monkeypatch):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     window._session = FakeSession()
     window._on_transfer(window.preset_tab, "from")
     assert window.preset_tab.header.name.text().strip() == "From Device"
     assert window._dirty is True
 
 
-@requires_real_dump
 def test_to_device_sends_current_preset(window, monkeypatch):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     session = FakeSession()
     window._session = session
     monkeypatch.setattr("lflegacy.ui.app.QMessageBox.question", lambda *a, **k: __import__("PySide6.QtWidgets", fromlist=["QMessageBox"]).QMessageBox.Yes)
@@ -89,9 +111,8 @@ def test_to_device_sends_current_preset(window, monkeypatch):
     assert session.pushed[0].rec_num == 0
 
 
-@requires_real_dump
 def test_send_advisory_shown_once(window, monkeypatch):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     session = FakeSession()
     window._session = session
     from PySide6.QtWidgets import QMessageBox
@@ -107,9 +128,8 @@ def test_send_advisory_shown_once(window, monkeypatch):
     assert len(session.pushed) == 2
 
 
-@requires_real_dump
 def test_send_advisory_declined_blocks_send(window, monkeypatch):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     session = FakeSession()
     window._session = session
     from PySide6.QtWidgets import QMessageBox
@@ -119,18 +139,16 @@ def test_send_advisory_declined_blocks_send(window, monkeypatch):
     assert len(session.pushed) == 0
 
 
-@requires_real_dump
 def test_pull_full_dump_via_background_thread(window, qtbot):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     window._session = FakeSession()
     window.pull_full_dump()
     qtbot.waitUntil(lambda: window._runner is None, timeout=2000)
     assert window._dump.counts().get(5) == 1
 
 
-@requires_real_dump
 def test_verify_current_record_matching(window, monkeypatch):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     window._session = FakeSession()
     frame = window.preset_tab.current_frame()
     frame.values = [0] * len(frame.values)  # matches FakeSession.read_back_compare's all-zero check
@@ -146,11 +164,10 @@ def test_verify_current_record_matching(window, monkeypatch):
     assert "Verified" in informed[0][1]
 
 
-@requires_real_dump
 def test_verify_current_record_mismatch(window, monkeypatch):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     window._session = FakeSession()
-    # Preset 0's real name ("Clean") differs from FakeSession's all-zero reply.
+    # Blank preset name ("NO PRESET") differs from FakeSession's all-zero reply.
     warned = []
     monkeypatch.setattr("lflegacy.ui.app.QMessageBox.warning", lambda *a, **k: warned.append(a))
     window.verify_current_record()
@@ -165,9 +182,8 @@ def test_verify_without_connection_warns(window, monkeypatch):
     assert len(warned) == 1
 
 
-@requires_real_dump
 def test_push_full_dump_via_background_thread(window, qtbot, monkeypatch):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     session = FakeSession()
     window._session = session
     from PySide6.QtWidgets import QMessageBox
@@ -175,4 +191,4 @@ def test_push_full_dump_via_background_thread(window, qtbot, monkeypatch):
     monkeypatch.setattr("lflegacy.ui.app.QMessageBox.question", lambda *a, **k: QMessageBox.Yes)
     window.push_full_dump()
     qtbot.waitUntil(lambda: window._runner is None, timeout=2000)
-    assert len(session.pushed) == 372
+    assert len(session.pushed) == 576  # blank rig: 252+100+20+64+140, no Config

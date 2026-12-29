@@ -56,8 +56,21 @@ class Dump:
         return b"".join(f.to_bytes() for f in self.frames)
 
     def save(self, path: str | os.PathLike) -> None:
-        with open(path, "wb") as fh:
-            fh.write(self.to_bytes())
+        """Write the dump atomically so a crash mid-save cannot leave a truncated .syx."""
+        path = os.fspath(path)
+        tmp = f"{path}.tmp"
+        try:
+            with open(tmp, "wb") as fh:
+                fh.write(self.to_bytes())
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, path)
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
 
     def by_type(self, type_: int) -> list[Frame]:
         return [f for f in self.frames if isinstance(f, Frame) and f.type == type_]

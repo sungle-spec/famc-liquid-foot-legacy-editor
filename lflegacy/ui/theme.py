@@ -1,9 +1,8 @@
-"""Dark theme reproducing the original LF+ Editor v6.31 look.
+"""Dark theme approximating the original Liquid Foot editor look.
 
 The original is a charcoal/black app with rounded titled panels, bright-green "LCD" name
-fields, red rocker-switch toggles, and a blue FAMC logo. We approximate that with Qt QSS plus
-a few custom-painted widgets (see components.py). Colours are tuned against the captured
-screenshots in docs/ui/.
+fields, and red rocker-switch toggles. We approximate that with Qt QSS plus a few
+custom-painted widgets (see components.py).
 """
 
 # --- palette -------------------------------------------------------------------------------
@@ -168,7 +167,7 @@ def build_stylesheet() -> str:
     try:
         import os
         import tempfile
-        cache = os.path.join(tempfile.gettempdir(), "lfeditor_arrows")
+        cache = os.path.join(tempfile.gettempdir(), "lflegacy_arrows")
         os.makedirs(cache, exist_ok=True)
         up_path = os.path.join(cache, "up.png")
         down_path = os.path.join(cache, "down.png")

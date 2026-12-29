@@ -49,7 +49,7 @@ device.
 ## CI
 
 - `.github/workflows/tests.yml` runs the full pytest suite headless
-  (`QT_QPA_PLATFORM=offscreen`) on Ubuntu, Windows, and macOS for every push/PR.
+  (`QT_QPA_PLATFORM=offscreen`) on Ubuntu 24.04, Windows, and macOS for every push/PR.
 - `.github/workflows/build.yml` builds the desktop bundle on all three OSes (PyInstaller
   can't cross-compile, so each OS builds its own), runs `--selftest` against the *frozen*
   binary on each, and packages: macOS → `.zip` of the `.app` (via `ditto`, which preserves

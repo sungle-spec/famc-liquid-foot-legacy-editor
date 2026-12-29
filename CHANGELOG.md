@@ -4,6 +4,22 @@ Notable changes to this project, loosely following [Keep a Changelog](https://ke
 See [GitHub Releases](https://github.com/sungle-spec/famc-liquid-foot-legacy-editor/releases)
 for downloadable bundles.
 
+## [Unreleased]
+
+### Fixed
+
+- Song preset slots now reject 252, and Set List song slots now reject 100. Valid stored
+  values are 0–251 and 0–99.
+- A failed MIDI connect no longer leaves the ports open.
+- Save writes through a temporary file, and a failed save now shows an error instead of
+  crashing.
+
+### Changed
+
+- CI runs on Ubuntu 24.04 (Ubuntu 22.04 is deprecated) and current GitHub Actions versions.
+- LICENSE, README, and comments that had been copied from the Liquid Foot+ editor now
+  describe this project.
+
 ## [0.1.2] — 2026-12-24
 
 The original editor's MIDI code was run against a simulated pedal next to this one

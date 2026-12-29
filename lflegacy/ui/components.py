@@ -1,7 +1,8 @@
 """Shared themed widgets, adapted from the sibling famc-liquid-foot-usb-editor project's
-ui/components.py to this project's simpler record shapes (no "nick" field; IA switches have
-no name at all -- see docs/JAR_DIVERGENCES.md). Edits write straight into a record's typed
-model wrapper, so re-encoding via Frame.to_bytes() stays lossless.
+ui/components.py to this project's simpler record shapes (no "nick" field; IA-switch names
+are kept on this computer, not in the record -- see docs/JAR_DIVERGENCES.md). Edits write
+straight into a record's typed model wrapper, so re-encoding via Frame.to_bytes() stays
+lossless.
 """
 from __future__ import annotations
 

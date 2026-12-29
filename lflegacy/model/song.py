@@ -83,13 +83,13 @@ class Song(Record):
         else:
             self.values[CONFIG_OFF + 1] &= ~(1 << n) & 0xFF
 
-    # --- 12 preset slots (each a 0-252 preset number, packed big-endian across 2 bytes) ---
+    # --- 12 preset slots (each a 0-251 preset number, packed big-endian across 2 bytes) ---
 
     def preset_slot(self, n: int) -> int:
         return read_int_be(self.values, SONG_PRESETS_OFF + n * 2, 2)
 
     def set_preset_slot(self, n: int, preset_num: int) -> None:
-        if not (0 <= preset_num <= 252):
+        if not (0 <= preset_num < 252):
             return
         write_int_be(self.values, SONG_PRESETS_OFF + n * 2, 2, preset_num)
 

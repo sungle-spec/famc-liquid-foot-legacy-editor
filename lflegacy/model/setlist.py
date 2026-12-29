@@ -11,7 +11,7 @@ NAME_LEN = 16
 
 NAME_OFF = 0
 CONFIG_OFF = NAME_LEN  # 16, 1 value -- no getter/setter in the JAR; preserved verbatim
-SONG_SLOTS_OFF = CONFIG_OFF + 1  # 17, 20 values, each a song number 0-100
+SONG_SLOTS_OFF = CONFIG_OFF + 1  # 17, 20 values, each a 0-based song number 0-99
 
 
 class Setlist(Record):
@@ -29,5 +29,5 @@ class Setlist(Record):
         return self.values[SONG_SLOTS_OFF + n]
 
     def set_song_slot(self, n: int, song_num: int) -> None:
-        if 0 <= song_num <= 100:
+        if 0 <= song_num < 100:
             self.values[SONG_SLOTS_OFF + n] = song_num
