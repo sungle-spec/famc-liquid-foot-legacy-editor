@@ -106,6 +106,12 @@ jobs:
           packaging/linux/make_appimage.sh "${{ steps.ver.outputs.version }}"
           mv "dist/LFLegacyEditor-${{ steps.ver.outputs.version }}-x86_64.AppImage" .
 
+      - name: Selftest the finished AppImage (Linux)
+        if: runner.os == 'Linux'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ./LFLegacyEditor-*.AppImage --appimage-extract-and-run --selftest
+
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}

@@ -32,6 +32,8 @@ dist\LFLegacyEditor\LFLegacyEditor.exe --selftest       # Windows
 ```
 
 - **Linux → AppImage:** after the PyInstaller build, run `packaging/linux/make_appimage.sh`.
+  It downloads fixed versions of `appimagetool` and the AppImage runtime and stops if either file's
+  SHA-256 is wrong. The versions and hashes are at the top of the script.
 - **macOS:** the `.app` is unsigned — Gatekeeper blocks it by default. Users need to
   right-click → Open the first time, or `xattr -d com.apple.quarantine "LF Legacy
   Editor.app"`. Distributing signed/notarized builds needs an Apple Developer cert, which

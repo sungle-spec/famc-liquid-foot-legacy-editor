@@ -95,6 +95,7 @@ See [docs/BUILD.md](docs/BUILD.md) to build a standalone bundle yourself.
   differs from the original Java editor's (buggy) behaviour, and why.
 - [docs/RE_NOTES.md](docs/RE_NOTES.md) — how the original editor was analysed, and what that found.
 - [docs/BUILD.md](docs/BUILD.md) — building standalone packages.
+- [docs/HARDWARE_TEST_PLAN.md](docs/HARDWARE_TEST_PLAN.md) — how to check the editor on a real pedal safely.
 - [docs/FIRMWARE_LOADER.md](docs/FIRMWARE_LOADER.md) — the integrated firmware loader and why
   its safety guarantees are weaker than the companion LF+ tool's. Read before use.
 - [CHANGELOG.md](CHANGELOG.md) — notable changes per release.
