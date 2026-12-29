@@ -1,4 +1,4 @@
-"""Main application window: a QTabWidget hosting the seven legacy editor tabs, file
+"""Main application window: a QTabWidget hosting the eight editor tabs, file
 open/save, and device transfer over MIDI. See docs/LEGACY_PROTOCOL.md."""
 from __future__ import annotations
 
@@ -415,7 +415,11 @@ class MainWindow(QMainWindow):
         if self._path is None:
             self.save_file_as()
             return
-        self._dump.save(self._path)
+        try:
+            self._dump.save(self._path)
+        except OSError as e:
+            QMessageBox.critical(self, "Save failed", str(e))
+            return
         self._dirty = False
         self._update_title()
 
@@ -425,7 +429,11 @@ class MainWindow(QMainWindow):
         path, _ = QFileDialog.getSaveFileName(self, "Save .syx", "", "Sysex Files (*.syx)")
         if not path:
             return
-        self._dump.save(path)
+        try:
+            self._dump.save(path)
+        except OSError as e:
+            QMessageBox.critical(self, "Save failed", str(e))
+            return
         self._path = path
         self._dirty = False
         self._update_title()
@@ -491,7 +499,11 @@ class MainWindow(QMainWindow):
         def do_connect(**_progress):
             transport = MidiTransport(out_name, in_name)
             session = DeviceSession(transport)
-            info = session.connect()
+            try:
+                info = session.connect()
+            except Exception:
+                session.close()
+                raise
             return session, info
 
         self._run_background(
@@ -611,13 +623,19 @@ class MainWindow(QMainWindow):
         if pull:
             fn = lambda **kw: self._session.pull_type(record_type, list(range(count)), **kw)
         else:
+            if self._dump is None:
+                QMessageBox.warning(self, "Nothing to send", "Open or pull a dump first.")
+                return
             frames = list(self._dump.by_type(record_type))
             fn = lambda **kw: self._session.push_frames(frames, **kw)
 
         def on_ok(result):
             if pull:
-                for frame in result:
-                    self._dump.put(frame)
+                if self._dump is None:
+                    self.load_dump(Dump(frames=list(result)))
+                else:
+                    for frame in result:
+                        self._dump.put(frame)
                 self._reload_tabs()
                 self._mark_dirty()
                 if self._session.missing:

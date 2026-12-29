@@ -25,8 +25,8 @@ this once per session before the first send.
 
 **Writes are fire-and-forget** — the legacy protocol has no acknowledgement, so the editor
 can never promise a write landed. Reading is safer: damaged or wrong replies are asked for again, and
-if the pedal stops answering partway through a full read, your open file is left as it was. After sending, use **From Device** on the same record (or
-a **Pull Full Dump**) to read it back and confirm.
+if the pedal stops answering partway through a full read, your open file is left as it was. After sending, use **From Device** on the same record,
+**Configure → Verify Current Record**, or a **Pull Full Dump** to read it back and confirm.
 
 ## Partial dumps require firmware ≥ 1.30
 

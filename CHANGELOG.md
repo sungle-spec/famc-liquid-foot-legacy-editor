@@ -4,6 +4,26 @@ Notable changes to this project, loosely following [Keep a Changelog](https://ke
 See [GitHub Releases](https://github.com/sungle-spec/famc-liquid-foot-legacy-editor/releases)
 for downloadable bundles.
 
+## [Unreleased]
+
+### Fixed
+
+- Song preset slots now reject 252, and Set List song slots now reject 100. Valid stored
+  values are 0–251 and 0–99.
+- A failed MIDI connect no longer leaves the ports open.
+- Save writes through a temporary file, and a failed save now shows an error instead of
+  crashing.
+
+### Changed
+
+- Tests run on Ubuntu 24.04 and current GitHub Actions versions. The Linux AppImage is still built on
+  Ubuntu 22.04, so it keeps working on Ubuntu 22.04 and Debian 12.
+- CI and release builds install the exact package versions in `constraints.txt`.
+- The Linux AppImage is built with fixed, checksum-verified versions of `appimagetool` (1.9.1) and the
+  AppImage runtime (20251108) instead of whatever was newest that day.
+- LICENSE, README, and comments that had been copied from the Liquid Foot+ editor now
+  describe this project.
+
 ## [0.1.2] — 2026-12-24
 
 The original editor's MIDI code was run against a simulated pedal next to this one

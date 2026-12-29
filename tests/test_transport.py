@@ -85,6 +85,25 @@ def test_midi_transport_flush_input_drains_queue(fake_mido):
     assert in_port._inbox == []
 
 
+def test_midi_transport_closes_output_if_input_open_fails(monkeypatch):
+    from lflegacy.comms.transport import MidiTransport
+
+    out_port = _FakePort()
+
+    def boom(_name):
+        raise OSError("no such input")
+
+    fake_mido = types.SimpleNamespace(
+        Message=_FakeMidoMessage,
+        open_output=lambda name: out_port,
+        open_input=boom,
+    )
+    monkeypatch.setitem(sys.modules, "mido", fake_mido)
+    with pytest.raises(OSError, match="no such input"):
+        MidiTransport("OUT", "IN")
+    assert out_port.closed is True
+
+
 def test_midi_transport_close_closes_both_ports(fake_mido):
     from lflegacy.comms.transport import MidiTransport
 

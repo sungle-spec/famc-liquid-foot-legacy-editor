@@ -32,12 +32,15 @@ jobs:
             artifact: macos-arm64
           - os: windows-latest
             artifact: windows-x64
+          # 22.04 on purpose: an AppImage needs at least the glibc of the system it was built on,
+          # and 24.04's would shut out Ubuntu 22.04 and Debian 12. GitHub retires this image on
+          # 17 April 2027.
           - os: ubuntu-22.04
             artifact: linux-x86_64
     runs-on: ${{ matrix.os }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: ${{ env.PYTHON_VERSION }}
 
@@ -52,7 +55,7 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
+          pip install -r requirements-dev.txt -c constraints.txt
 
       - name: Read version
         id: ver
@@ -106,7 +109,13 @@ jobs:
           packaging/linux/make_appimage.sh "${{ steps.ver.outputs.version }}"
           mv "dist/LFLegacyEditor-${{ steps.ver.outputs.version }}-x86_64.AppImage" .
 
-      - uses: actions/upload-artifact@v4
+      - name: Selftest the finished AppImage (Linux)
+        if: runner.os == 'Linux'
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: ./LFLegacyEditor-*.AppImage --appimage-extract-and-run --selftest
+
+      - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.artifact }}
           path: |
@@ -123,8 +132,8 @@ jobs:
     permissions:
       contents: write
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/download-artifact@v4
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
         with:
           path: artifacts
           merge-multiple: true

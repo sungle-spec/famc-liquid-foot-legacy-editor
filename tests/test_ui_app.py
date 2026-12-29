@@ -28,8 +28,7 @@ def test_window_loads_real_dump_without_error(window):
         assert getattr(window, attr) is not None
 
 
-@requires_real_dump
-def test_all_seven_tabs_present_in_order(window):
+def test_all_tabs_present_in_order(window):
     titles = [window.tabs.tabText(i) for i in range(window.tabs.count())]
     assert titles == [
         "Presets", "Songs", "Set Lists", "IA Switches", "Sysex Msgs", "Global",
@@ -43,9 +42,8 @@ def test_preset_tab_shows_first_preset_name(window):
     assert window.preset_tab.header.name.text().strip() == "Clean"
 
 
-@requires_real_dump
 def test_editing_preset_name_marks_dirty_and_updates_model(window, qtbot):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     assert window._dirty is False
     window.preset_tab.header.name.setText("Renamed")
     window.preset_tab.header.name.editingFinished.emit()
@@ -53,16 +51,14 @@ def test_editing_preset_name_marks_dirty_and_updates_model(window, qtbot):
     assert window.preset_tab.current_record().name.strip() == "Renamed"
 
 
-@requires_real_dump
 def test_preset_navigation_updates_header(window):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     window.preset_tab.goto(1)
     assert window.preset_tab.header.spin.value() == 2
 
 
-@requires_real_dump
 def test_song_tab_shows_preset_slots(window):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     assert len(window.song_tab.slot_boxes) == 12
 
 
@@ -72,7 +68,6 @@ def test_setlist_tab_shows_name(window):
     assert window.setlist_tab.header.name.text().strip() == "Private #001"
 
 
-@requires_real_dump
 def test_iaswitch_tab_loads_synthesized_record():
     from lflegacy.codec.frame import Frame
 
@@ -91,7 +86,6 @@ def test_iaswitch_tab_loads_synthesized_record():
     assert tab.midi.rowCount() == 20
 
 
-@requires_real_dump
 def test_sysexmsg_tab_loads_synthesized_records():
     from lflegacy.codec.frame import Frame
     from lflegacy.ui.tabs import SysexMsgTab
@@ -103,7 +97,6 @@ def test_sysexmsg_tab_loads_synthesized_records():
     assert tab.table.columnCount() == 19  # # | Name | Link | 01..16
 
 
-@requires_real_dump
 def test_global_tab_shows_config_fields():
     from lflegacy.codec.frame import Frame
     from lflegacy.ui.tabs import GlobalTab
@@ -116,7 +109,6 @@ def test_global_tab_shows_config_fields():
     assert tab.sysex_id.value() == 0
 
 
-@requires_real_dump
 def test_global_tab_disabled_when_no_config_record():
     from lflegacy.ui.tabs import GlobalTab
 
@@ -151,13 +143,25 @@ def test_edit_then_save_reload_preserves_edit(window, tmp_path):
     assert wrap(reloaded.get(1, 0)).name.strip() == "Edited Name"
 
 
-@requires_real_dump
+def test_save_failure_shows_error_and_keeps_dirty(window, tmp_path, monkeypatch):
+    window.new_file()
+    window._dirty = True
+    window._path = str(tmp_path / "missing-dir" / "out.syx")
+    shown = []
+    monkeypatch.setattr(
+        "lflegacy.ui.app.QMessageBox.critical", lambda *a, **k: shown.append(a)
+    )
+    window.save_file()
+    assert shown and shown[0][1] == "Save failed"
+    assert window._dirty is True
+
+
 def test_midi_grid_special_command_writes_data1_not_channel(window):
     """The Midi Channel column's SPECIAL sub-command selection is stored in the cell's
     data1 field, not its channel nibble -- see MidiCommandTable.java setMidiChannel(n,
     String) ~L304-312, which special-cases data[n][0]==0 (SPECIAL) to write data[n][2]
     (Data1) instead of data[n][1] (channel)."""
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     grid = window.preset_tab.midi
     cell = grid._cells[0]
     cell.channel = 3
@@ -169,29 +173,26 @@ def test_midi_grid_special_command_writes_data1_not_channel(window):
     assert cell.channel == 3  # untouched
 
 
-@requires_real_dump
 def test_midi_grid_device_names_propagate_from_global_tab(window):
-    # The real corpus has no Config record, so GlobalTab.device_names_list() reads straight
+    # A blank rig has no Config record, so GlobalTab.device_names_list() reads straight
     # from the QLineEdit widgets rather than a bound model -- that's exactly what
     # MainWindow._push_device_names() forwards to every MidiGrid.
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     window.global_tab.device_names[0].setText("AXE-FX")
     window._push_device_names()
     grid = window.preset_tab.midi
     assert grid._device_names[0] == "AXE-FX"
 
 
-@requires_real_dump
 def test_song_slot_combo_writes_preset_number(window):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     window.song_tab.goto(0)
     window.song_tab.slot_boxes[0].setCurrentIndex(5)
     assert window.song_tab.current_record().preset_slot(0) == 5
 
 
-@requires_real_dump
 def test_setlist_slot_combo_writes_song_number(window):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     window.setlist_tab.goto(0)
     window.setlist_tab.slot_boxes[0].setCurrentIndex(7)
     assert window.setlist_tab.current_record().song_slot(0) == 7
@@ -213,9 +214,8 @@ def test_sysexmsg_table_edit_writes_name_and_data():
     assert msg.data_byte(0) == 42
 
 
-@requires_real_dump
 def test_preset_sorter_move_updates_song_reference(window):
-    window.load_dump(Dump.load(REAL_DUMP_PATH))
+    window.new_file()
     from lflegacy.model import wrap
 
     song = wrap(window._dump.get(2, 0))

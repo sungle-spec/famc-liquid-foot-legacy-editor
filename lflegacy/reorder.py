@@ -3,8 +3,8 @@
 A preset's "number" is its physical slot (Frame.rec_num, 0-251) and is what Songs reference
 in their 12 preset slots. Moving a preset to a new position means physically relocating its
 *content* between slots and then rewriting every Song's preset-slot references so they keep
-pointing at the same logical preset. This mirrors the original editor's "Re-order with
-Save/Sync" feature (see docs/PARITY-equivalent write-up in the sibling project).
+pointing at the same logical preset. Unlike the original editor, Songs stay pointed at the
+same presets after a sort -- see docs/JAR_DIVERGENCES.md.
 """
 from __future__ import annotations
 

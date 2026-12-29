@@ -218,6 +218,7 @@ class FirmwareLoaderDialog(QDialog):
 
         def worker():
             transport = None
+            log = None
             try:
                 transport = MidiOutputTransport(port_name)
                 log = F.SessionLog()
@@ -229,6 +230,8 @@ class FirmwareLoaderDialog(QDialog):
             except Exception as exc:  # noqa: BLE001 -- surface any failure to the UI thread
                 self._failed.emit(str(exc))
             finally:
+                if log is not None:
+                    log.close()
                 if transport is not None:
                     transport.close()
 
